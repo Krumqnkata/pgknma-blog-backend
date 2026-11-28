@@ -1,7 +1,7 @@
 import hashlib
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from django.conf import settings
 from django.contrib.auth.models import Group, User
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
@@ -2786,6 +2786,124 @@ class Event(models.Model):
         ]
 
 
+class CalendarObservance(models.Model):
+    """A day the calendar marks every year (Ден на програмиста, Баба Марта…). Not a day off."""
+
+    class Rule(models.TextChoices):
+        FIXED = 'fixed', 'Всяка година на една и съща дата'
+        NTH_WEEKDAY = 'nth_weekday', 'N-ти ден от седмицата в месеца (напр. втория вторник на февруари)'
+        DAY_OF_YEAR = 'day_of_year', 'N-ти ден от годината (напр. 256-ия)'
+        WEEK_OF = 'week_of', 'Седмицата (понеделник–неделя), в която е датата'
+
+    WEEKDAYS = (
+        (0, 'понеделник'), (1, 'вторник'), (2, 'сряда'), (3, 'четвъртък'),
+        (4, 'петък'), (5, 'събота'), (6, 'неделя'),
+    )
+    NTH_CHOICES = ((1, 'първия'), (2, 'втория'), (3, 'третия'), (4, 'четвъртия'), (-1, 'последния'))
+
+    title = models.CharField(max_length=200, verbose_name="Име")
+    description = models.TextField(blank=True, default='', verbose_name="Описание", help_text="Показва се в събитието. Поддържа се Markdown.")
+    rule = models.CharField(max_length=15, choices=Rule.choices, default=Rule.FIXED, verbose_name="Кога е")
+    month = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(12)], verbose_name="Месец",
+        help_text="1–12. За „всяка година на една и съща дата“ и за „N-ти ден от седмицата“.",
+    )
+    day = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(31)], verbose_name="Ден от месеца",
+    )
+    weekday = models.PositiveSmallIntegerField(null=True, blank=True, choices=WEEKDAYS, verbose_name="Ден от седмицата")
+    nth = models.SmallIntegerField(null=True, blank=True, choices=NTH_CHOICES, verbose_name="Кой поред")
+    day_of_year = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(366)], verbose_name="Ден от годината",
+    )
+    duration_days = models.PositiveSmallIntegerField(
+        default=1, validators=[MinValueValidator(1), MaxValueValidator(31)], verbose_name="Продължителност (дни)",
+        help_text="1 за един ден, 7 за седмица.",
+    )
+    move_off_weekend = models.BooleanField(
+        default=False, verbose_name="Ако е събота или неделя — в понеделник",
+        help_text="Напр. първият учебен ден.",
+    )
+    category = models.CharField(
+        max_length=100,
+        choices=[('Academic', 'Академично'), ('Community', 'Общностно'), ('Arts', 'Изкуства'), ('Sports', 'Спортно'), ('Other', 'Друго')],
+        default='Other',
+        verbose_name="Категория в календара",
+    )
+    is_active = models.BooleanField(default=True, verbose_name="Показва се в календара")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Създадено на")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Променено на")
+
+    class Meta:
+        verbose_name = "Отбелязван ден"
+        verbose_name_plural = "Отбелязвани дни"
+        ordering = ('month', 'day', 'title')
+
+    def __str__(self):
+        return self.title
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.rule in (self.Rule.FIXED, self.Rule.WEEK_OF):
+            if not self.month:
+                errors['month'] = 'Изберете месец.'
+            if not self.day:
+                errors['day'] = 'Изберете ден.'
+            if self.month and self.day:
+                try:
+                    date(2024, self.month, self.day)  # a leap year allows 29 February
+                except ValueError:
+                    errors['day'] = 'Такава дата няма.'
+        elif self.rule == self.Rule.NTH_WEEKDAY:
+            if not self.month:
+                errors['month'] = 'Изберете месец.'
+            if self.weekday is None:
+                errors['weekday'] = 'Изберете ден от седмицата.'
+            if not self.nth:
+                errors['nth'] = 'Изберете кой поред.'
+        elif self.rule == self.Rule.DAY_OF_YEAR and not self.day_of_year:
+            errors['day_of_year'] = 'Въведете кой ден от годината.'
+        if errors:
+            raise ValidationError(errors)
+
+    def date_in(self, year):
+        """The first day of the observance in `year`, or None if it cannot be computed."""
+        if self.rule == self.Rule.FIXED:
+            try:
+                start = date(year, self.month, self.day)
+            except (TypeError, ValueError):
+                return None
+        elif self.rule == self.Rule.NTH_WEEKDAY:
+            if not self.month or self.weekday is None or not self.nth:
+                return None
+            if self.nth > 0:
+                first = date(year, self.month, 1)
+                start = first + timedelta(days=(self.weekday - first.weekday()) % 7 + 7 * (self.nth - 1))
+                if start.month != self.month:
+                    return None
+            else:
+                last = (date(year + (self.month == 12), self.month % 12 + 1, 1) - timedelta(days=1))
+                start = last - timedelta(days=(last.weekday() - self.weekday) % 7)
+        elif self.rule == self.Rule.WEEK_OF:
+            try:
+                day = date(year, self.month, self.day)
+            except (TypeError, ValueError):
+                return None
+            return day - timedelta(days=day.weekday())
+        elif self.rule == self.Rule.DAY_OF_YEAR:
+            if not self.day_of_year:
+                return None
+            start = date(year, 1, 1) + timedelta(days=self.day_of_year - 1)
+            if start.year != year:
+                return None
+        else:
+            return None
+        if self.move_off_weekend and start.weekday() >= 5:
+            start += timedelta(days=7 - start.weekday())
+        return start
+
+
 class SchoolCalendarImport(models.Model):
     """Vacations and non-school days read from the MON page for one school year.
 
@@ -3087,6 +3205,11 @@ class SiteSettings(models.Model):
             "Официалните празници (и почивните дни след празник в събота или неделя) "
             "се добавят сами в „Събития“ за тази и следващата година. Без ИИ."
         ),
+    )
+    enable_school_observances = models.BooleanField(
+        default=True,
+        verbose_name="Календар: отбелязвани дни",
+        help_text="Дните от „Отбелязвани дни“ (Ден на програмиста, Баба Марта…) се добавят сами в „Събития“. Не са почивни.",
     )
     enable_ai_school_calendar = models.BooleanField(
         default=True,

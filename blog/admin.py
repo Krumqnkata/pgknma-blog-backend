@@ -1,4 +1,4 @@
-from blog.models import AIContentCheck, AssistantRule, AssistantUnansweredQuestion, KnowledgeChunk, MemeWeekResult, SchoolCalendarImport, Posts, Category, UserProfile, Comments, PollQuestion, PollOption, PollAnswer, PollDraft, ContactSubmission, Notification, GamificationNotification, NotificationPreference, NotificationReadState, PushSubscription, PushDelivery, PageView, TermsOfService, Event, PostImage, BellSongSuggestion, PrivacyPolicy, MemeOfWeek, Cookie, SiteSettings, PostDocument, Changelog, ScheduleEntry, ScheduleImport, BlogLoginSession, PersonalDataCleanupRun, Badge, DigitalReward, GamificationLevel, GamificationPointRule, Mission, MissionActivity, PointTransaction, UserBadge, UserDigitalReward, UserMissionProgress, calculate_file_sha256
+from blog.models import AIContentCheck, AssistantRule, AssistantUnansweredQuestion, KnowledgeChunk, MemeWeekResult, SchoolCalendarImport, CalendarObservance, Posts, Category, UserProfile, Comments, PollQuestion, PollOption, PollAnswer, PollDraft, ContactSubmission, Notification, GamificationNotification, NotificationPreference, NotificationReadState, PushSubscription, PushDelivery, PageView, TermsOfService, Event, PostImage, BellSongSuggestion, PrivacyPolicy, MemeOfWeek, Cookie, SiteSettings, PostDocument, Changelog, ScheduleEntry, ScheduleImport, BlogLoginSession, PersonalDataCleanupRun, Badge, DigitalReward, GamificationLevel, GamificationPointRule, Mission, MissionActivity, PointTransaction, UserBadge, UserDigitalReward, UserMissionProgress, calculate_file_sha256
 from django.contrib import admin
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -14,7 +14,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import Truncator, capfirst
 from django.utils import timezone
 import re
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from unfold_markdown.widgets import MarkdownWidget
 from unfold.widgets import UnfoldAdminCheckboxSelectMultipleWidget, UnfoldBooleanSwitchWidget
 from .forms import (
@@ -2328,6 +2328,42 @@ class AssistantUnansweredQuestionAdmin(ModelAdmin):
         self.message_user(request, f'Маркирани като решени: {updated}.', messages.SUCCESS)
 
 
+class SchoolCalendarPasteForm(forms.ModelForm):
+    """„Add“ = paste the text of the MON page; the AI reads the dates as usual."""
+
+    pasted_text = forms.CharField(
+        label='Текст от страницата на МОН',
+        widget=forms.Textarea(attrs={'rows': 14}),
+        help_text=(
+            'Отворете mon.bg/dyasno-menyu/vakantsii, маркирайте текста от „Ваканции и неучебни дни '
+            'за учебната …“ до края на списъка, копирайте го и го поставете тук.'
+        ),
+    )
+
+    class Meta:
+        model = SchoolCalendarImport
+        fields = ()
+
+    def clean_pasted_text(self):
+        from .ai.client import AIError
+        from .ai.config import get_site_settings
+        from .school_calendar import CalendarParseError, block_from_text, block_hash, read_calendar_text
+
+        block = block_from_text(self.cleaned_data['pasted_text'])
+        if not re.search(r'\d{2}\.\d{2}\.\d{4}', block):
+            raise ValidationError('В текста няма дати. Копирайте списъка с ваканциите от страницата на МОН.')
+        if SchoolCalendarImport.objects.filter(source_hash=block_hash(block)).exists():
+            raise ValidationError('Този текст вече е внесен.')
+        try:
+            self.calendar_items, self.calendar_model = read_calendar_text(block, get_site_settings())
+        except CalendarParseError as exc:
+            raise ValidationError(f'ИИ не успя да прочете датите: {exc} Опитайте пак.')
+        except AIError as exc:
+            raise ValidationError(f'ИИ не е достъпен в момента: {exc}')
+        self.calendar_block = block
+        return block
+
+
 class SchoolCalendarEventInline(TabularInline):
     model = Event
     fk_name = 'calendar_import'
@@ -2341,6 +2377,58 @@ class SchoolCalendarEventInline(TabularInline):
 
     def has_add_permission(self, request, obj=None):
         return False
+
+
+@admin.register(CalendarObservance)
+class CalendarObservanceAdmin(ModelAdmin):
+    """Days the calendar marks every year. Saving refreshes their upcoming events."""
+
+    list_display = ('title', 'next_date', 'duration_days', 'category', 'is_active')
+    list_filter = ('is_active', 'category', 'rule')
+    search_fields = ('title', 'description')
+    fieldsets = (
+        (None, {
+            'description': (
+                'Тези дни се добавят сами в „Събития“ за тази и следващата година. Не са почивни '
+                'и не пращат известия. След промяна предстоящите събития се обновяват.'
+            ),
+            'fields': ('title', 'description', 'category', 'is_active'),
+        }),
+        ('Кога е', {
+            'fields': ('rule', 'month', 'day', 'weekday', 'nth', 'day_of_year', 'duration_days', 'move_off_weekend'),
+        }),
+    )
+
+    @admin.display(description='Следваща дата')
+    def next_date(self, obj):
+        today = timezone.localdate()
+        for year in (today.year, today.year + 1):
+            start = obj.date_in(year)
+            if start and start + timedelta(days=max(1, obj.duration_days) - 1) >= today:
+                return start.strftime('%d.%m.%Y')
+        return '—'
+
+    def save_model(self, request, obj, form, change):
+        from .school_calendar import refresh_observance
+
+        super().save_model(request, obj, form, change)
+        refresh_observance(obj)
+
+    def _drop_upcoming(self, observances):
+        today = timezone.localdate()
+        for observance in observances:
+            Event.objects.filter(
+                auto_key__startswith=f'observance:{observance.pk}:',
+                end_datetime__gte=timezone.make_aware(datetime.combine(today, time.min)),
+            ).delete()
+
+    def delete_model(self, request, obj):
+        self._drop_upcoming([obj])
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        self._drop_upcoming(list(queryset))
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(SchoolCalendarImport)
@@ -2370,8 +2458,43 @@ class SchoolCalendarImportAdmin(ModelAdmin):
         }),
     )
 
-    def has_add_permission(self, request):
-        return False
+    def get_form(self, request, obj=None, **kwargs):
+        if obj is None:
+            kwargs['form'] = SchoolCalendarPasteForm
+        return super().get_form(request, obj, **kwargs)
+
+    def get_fieldsets(self, request, obj=None):
+        if obj is None:
+            return ((None, {
+                'description': (
+                    'Ако сайтът не може да прочете страницата на МОН сам, поставете текста тук. '
+                    'ИИ ще извади датите, а сайтът ще провери всяка от тях спрямо текста.'
+                ),
+                'fields': ('pasted_text',),
+            }),)
+        return super().get_fieldsets(request, obj)
+
+    def get_readonly_fields(self, request, obj=None):
+        return () if obj is None else super().get_readonly_fields(request, obj)
+
+    def get_inlines(self, request, obj):
+        return () if obj is None else super().get_inlines(request, obj)
+
+    def save_model(self, request, obj, form, change):
+        if change:
+            return super().save_model(request, obj, form, change)
+        from .ai.config import get_site_settings
+        from .school_calendar import import_calendar
+
+        site_settings = get_site_settings()
+        import_calendar(
+            form.calendar_block,
+            url=site_settings.school_calendar_source_url,
+            items=form.calendar_items,
+            model=form.calendar_model,
+            site_settings=site_settings,
+            calendar_import=obj,
+        )
 
     def get_actions_submit_line(self, request, object_id):
         calendar_import = SchoolCalendarImport.objects.filter(pk=object_id).only('status').first() if object_id else None
@@ -2712,6 +2835,7 @@ class SiteSettingsAdmin(ModelAdmin):
             ),
             'fields': (
                 'enable_school_holidays',
+                'enable_school_observances',
                 'enable_ai_school_calendar',
                 'school_calendar_source_url',
                 'school_first_grade',
