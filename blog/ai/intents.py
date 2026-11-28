@@ -36,6 +36,8 @@ class RuleAnswer:
     text: str
     key: str
     sources: list = field(default_factory=list)
+    # An AI-written rule nobody approved yet: the answer is labelled „ИИ“.
+    ai_written: bool = False
 
 
 @dataclass
@@ -219,15 +221,32 @@ def _event_line(event):
     return f'• {event.title} — {_datetime(event.start_datetime)}{end}{place}'
 
 
+_NAMED_BREAKS = (
+    ('коледн', 'Коледна'),
+    ('есенн', 'Есенна'),
+    ('междусрочн', 'Междусрочна'),
+    ('пролетн', 'Пролетна'),
+    ('великд', 'Великден'),
+)
+
+
 def holidays(ctx):
     if not ctx.has('ваканц', 'празни', 'почивн', 'неучебн'):
         return None
     now = timezone.now()
-    upcoming = list(
+    queryset = (
         public_events_queryset().filter(category='Holiday')
         .filter(Q(start_datetime__gte=now) | Q(end_datetime__gte=now))
-        .order_by('start_datetime')[:4]
+        .order_by('start_datetime')
     )
+    # „кога е коледната ваканция“ → that vacation first, not just the next four dates.
+    named = [title for stem, title in _NAMED_BREAKS if ctx.has(stem)]
+    if named:
+        title_filter = Q()
+        for title in named:
+            title_filter |= Q(title__icontains=title)
+        queryset = queryset.filter(title_filter) if queryset.filter(title_filter).exists() else queryset
+    upcoming = list(queryset[:4])
     sources = [_source('Училищен календар', '/events')]
     if not upcoming:
         return RuleAnswer(

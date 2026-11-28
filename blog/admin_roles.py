@@ -49,6 +49,7 @@ EDITOR_PERMISSIONS = (
     )
     | _model_permissions("blog", ("scheduleimport",), ("view", "change"))
     | _model_permissions("blog", ("assistantunansweredquestion",), ("view", "change", "delete"))
+    | _model_permissions("blog", ("schoolcalendarimport",), ("view", "change"))
     | _model_permissions(
         "blog",
         ("termsofservice", "privacypolicy"),

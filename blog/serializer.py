@@ -938,7 +938,7 @@ class PublicProfileResponseSerializer(serializers.Serializer):
 class EventSerializer(serializers.ModelSerializer):
     class Meta:
         model = Event
-        fields = '__all__'
+        exclude = ('auto_key', 'calendar_import')
 
 
 class ChangelogSerializer(serializers.ModelSerializer):

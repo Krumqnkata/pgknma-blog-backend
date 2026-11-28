@@ -297,6 +297,15 @@ class Posts(models.Model):
 class AssistantRule(models.Model):
     """A ready answer that the AI assistant gives without calling the AI."""
 
+    class Origin(models.TextChoices):
+        MANUAL = 'manual', 'Човек'
+        AI = 'ai', 'ИИ чернова'
+
+    class Review(models.TextChoices):
+        APPROVED = 'approved', 'Одобрено'
+        PENDING = 'pending', 'Чака преглед'
+        REJECTED = 'rejected', 'Отхвърлено'
+
     title = models.CharField(max_length=150, verbose_name="Заглавие")
     phrases = models.TextField(
         help_text=(
@@ -321,10 +330,42 @@ class AssistantRule(models.Model):
         help_text="При няколко съвпадения печели правилото с по-висок приоритет.",
     )
     is_active = models.BooleanField(default=True, verbose_name="Активно")
+    origin = models.CharField(
+        max_length=10,
+        choices=Origin.choices,
+        default=Origin.MANUAL,
+        editable=False,
+        verbose_name="Създадено от",
+    )
+    review_status = models.CharField(
+        max_length=10,
+        choices=Review.choices,
+        default=Review.APPROVED,
+        editable=False,
+        db_index=True,
+        verbose_name="Преглед",
+    )
+    verified = models.BooleanField(
+        default=False,
+        editable=False,
+        verbose_name="Потвърдено от втората проверка",
+    )
+    ai_note = models.CharField(max_length=255, blank=True, default='', editable=False, verbose_name="Бележка от ИИ")
+    auto_publish_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="Пуска се автоматично на",
+    )
     hit_count = models.PositiveIntegerField(default=0, editable=False, verbose_name="Използвано")
     last_hit_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name="Последно използвано")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Създадено на")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Променено на")
+
+    @property
+    def is_unreviewed_ai(self):
+        """Written by the AI and not yet approved by a person: answers carry the „ИИ“ label."""
+        return self.origin == self.Origin.AI and self.review_status != self.Review.APPROVED
 
     class Meta:
         verbose_name = "Правило на ИИ асистента"
@@ -356,6 +397,21 @@ class AssistantUnansweredQuestion(models.Model):
     first_asked_at = models.DateTimeField(auto_now_add=True, verbose_name="Първо зададен")
     last_asked_at = models.DateTimeField(default=timezone.now, verbose_name="Последно зададен")
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_NEW, verbose_name="Статус")
+    draft_rule = models.ForeignKey(
+        AssistantRule,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='source_questions',
+        editable=False,
+        verbose_name="ИИ чернова",
+    )
+    draft_checked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="Проверено от ИИ на",
+    )
 
     class Meta:
         verbose_name = "Неотговорен въпрос към асистента"
@@ -2682,6 +2738,24 @@ class Event(models.Model):
         editable=False,
         verbose_name="Напомняне изпратено на",
     )
+    auto_key = models.CharField(
+        max_length=80,
+        blank=True,
+        default='',
+        editable=False,
+        db_index=True,
+        verbose_name="Автоматичен ключ",
+        help_text="Попълва се, когато събитието е създадено от календара (празници или график на МОН).",
+    )
+    calendar_import = models.ForeignKey(
+        'SchoolCalendarImport',
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name='events',
+        editable=False,
+        verbose_name="Внос от МОН",
+    )
 
     def __str__(self):
         return self.title
@@ -2710,6 +2784,47 @@ class Event(models.Model):
                 name='blog_event_end_after_start',
             ),
         ]
+
+
+class SchoolCalendarImport(models.Model):
+    """Vacations and non-school days read from the MON page for one school year.
+
+    Its events are created unpublished. A person approves the import, or it is
+    published on its own after a few days when the dates passed the check.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Чака одобрение'
+        NEEDS_REVIEW = 'needs_review', 'За ръчен преглед'
+        PUBLISHED = 'published', 'Публикувано'
+        REJECTED = 'rejected', 'Отхвърлено'
+        REPLACED = 'replaced', 'Заменено от по-нов график'
+
+    school_year = models.CharField(max_length=9, verbose_name="Учебна година")
+    order_reference = models.CharField(max_length=120, blank=True, default='', verbose_name="Заповед")
+    source_url = models.URLField(max_length=300, verbose_name="Източник")
+    source_text = models.TextField(verbose_name="Текст от МОН")
+    source_hash = models.CharField(max_length=64, unique=True, editable=False)
+    status = models.CharField(
+        max_length=15,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+        verbose_name="Статус",
+    )
+    verification_note = models.TextField(blank=True, default='', verbose_name="Резултат от проверката")
+    auto_publish_at = models.DateTimeField(null=True, blank=True, verbose_name="Пуска се автоматично на")
+    published_at = models.DateTimeField(null=True, blank=True, verbose_name="Публикувано на")
+    ai_model = models.CharField(max_length=120, blank=True, default='', verbose_name="ИИ модел")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Намерено на")
+
+    class Meta:
+        verbose_name = "Ваканции от МОН"
+        verbose_name_plural = "Ваканции от МОН"
+        ordering = ('-created_at',)
+
+    def __str__(self):
+        return f"Ваканции {self.school_year}"
 
 
 class ScheduleEntry(models.Model):
@@ -2951,6 +3066,64 @@ class SiteSettings(models.Model):
             "Асистентът първо търси готов отговор в правилата. Изключете това, "
             "за да отговаря само по правила — тогава не се изпращат заявки към Cloudflare."
         ),
+    )
+    enable_ai_rule_drafts = models.BooleanField(
+        default=True,
+        verbose_name="ИИ асистент: чернови на правила",
+        help_text=(
+            "ИИ предлага готово правило за въпросите в „Въпроси без отговор“, когато "
+            "отговорът го има в сайта. Втора заявка проверява, че всичко в отговора е от сайта."
+        ),
+    )
+    ai_rule_drafts_per_day = models.PositiveSmallIntegerField(
+        default=10,
+        verbose_name="ИИ асистент: чернови на ден (най-много)",
+        help_text="Една чернова струва около 150 неврона от дневния лимит от 10 000.",
+    )
+    enable_school_holidays = models.BooleanField(
+        default=True,
+        verbose_name="Календар: официални празници",
+        help_text=(
+            "Официалните празници (и почивните дни след празник в събота или неделя) "
+            "се добавят сами в „Събития“ за тази и следващата година. Без ИИ."
+        ),
+    )
+    enable_ai_school_calendar = models.BooleanField(
+        default=True,
+        verbose_name="Календар: ваканции от МОН",
+        help_text=(
+            "Веднъж дневно сайтът проверява страницата на МОН с ваканциите. При нов "
+            "график ИИ извлича датите, а сайтът проверява, че всяка дата е в текста на МОН."
+        ),
+    )
+    school_calendar_source_url = models.URLField(
+        max_length=300,
+        default='https://www.mon.bg/dyasno-menyu/vakantsii/',
+        verbose_name="Календар: страница на МОН",
+        help_text="Сменете само ако МОН премести страницата „Ваканции“.",
+    )
+    school_calendar_checked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name="Календар: последна проверка",
+    )
+    ai_drafts_auto_publish = models.BooleanField(
+        default=True,
+        verbose_name="ИИ чернови: автоматично публикуване",
+        help_text=(
+            "Ваканции и правила, които никой не е одобрил до срока, се пускат сами — "
+            "но само ако са минали проверката. Пуснатите сами правила показват етикет „ИИ“."
+        ),
+    )
+    ai_drafts_auto_publish_days = models.PositiveSmallIntegerField(
+        default=7,
+        verbose_name="ИИ чернови: дни до автоматично публикуване",
+    )
+    team_chat_notify_ai_drafts = models.BooleanField(
+        default=True,
+        verbose_name="Екипен чат: ИИ чернови за ваканции и правила",
+        help_text="Съобщение, когато има нови чернови и когато чернова е пусната автоматично.",
     )
 
     def __str__(self):

@@ -62,6 +62,7 @@ SHAREABLE_ADMIN_MODELS = frozenset({
     'blog.privacypolicy',
     'blog.scheduleentry',
     'blog.scheduleimport',
+    'blog.schoolcalendarimport',
     'blog.sitesettings',
     'blog.termsofservice',
     'blog.userbadge',

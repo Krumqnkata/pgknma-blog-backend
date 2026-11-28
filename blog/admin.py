@@ -1,4 +1,4 @@
-from blog.models import AIContentCheck, AssistantRule, AssistantUnansweredQuestion, KnowledgeChunk, MemeWeekResult, Posts, Category, UserProfile, Comments, PollQuestion, PollOption, PollAnswer, PollDraft, ContactSubmission, Notification, GamificationNotification, NotificationPreference, NotificationReadState, PushSubscription, PushDelivery, PageView, TermsOfService, Event, PostImage, BellSongSuggestion, PrivacyPolicy, MemeOfWeek, Cookie, SiteSettings, PostDocument, Changelog, ScheduleEntry, ScheduleImport, BlogLoginSession, PersonalDataCleanupRun, Badge, DigitalReward, GamificationLevel, GamificationPointRule, Mission, MissionActivity, PointTransaction, UserBadge, UserDigitalReward, UserMissionProgress, calculate_file_sha256
+from blog.models import AIContentCheck, AssistantRule, AssistantUnansweredQuestion, KnowledgeChunk, MemeWeekResult, SchoolCalendarImport, Posts, Category, UserProfile, Comments, PollQuestion, PollOption, PollAnswer, PollDraft, ContactSubmission, Notification, GamificationNotification, NotificationPreference, NotificationReadState, PushSubscription, PushDelivery, PageView, TermsOfService, Event, PostImage, BellSongSuggestion, PrivacyPolicy, MemeOfWeek, Cookie, SiteSettings, PostDocument, Changelog, ScheduleEntry, ScheduleImport, BlogLoginSession, PersonalDataCleanupRun, Badge, DigitalReward, GamificationLevel, GamificationPointRule, Mission, MissionActivity, PointTransaction, UserBadge, UserDigitalReward, UserMissionProgress, calculate_file_sha256
 from django.contrib import admin
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -9,6 +9,7 @@ from django.http import Http404, HttpResponseNotAllowed
 from django.urls import path, reverse
 from django.utils.formats import date_format
 from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.text import Truncator, capfirst
 from django.utils import timezone
@@ -2212,10 +2213,14 @@ class MemeOfWeekAdmin(QuickStatusMixin, PendingFirstMixin, AICheckAdminMixin, Mo
 class AssistantRuleAdmin(ModelAdmin):
     """Ready answers of the AI assistant. They are checked before the AI is asked."""
 
-    list_display = ('title', 'is_active', 'priority', 'hit_count', 'last_hit_at', 'updated_at')
-    list_filter = ('is_active',)
+    list_display = ('title', 'is_active', 'review_display', 'priority', 'hit_count', 'last_hit_at', 'updated_at')
+    list_filter = ('is_active', 'review_status', 'origin')
     search_fields = ('title', 'phrases', 'answer')
-    readonly_fields = ('hit_count', 'last_hit_at')
+    readonly_fields = (
+        'hit_count', 'last_hit_at', 'origin', 'review_status', 'verified', 'ai_note',
+        'auto_publish_at', 'source_questions_display',
+    )
+    actions = ('approve_rules', 'reject_rules')
     fieldsets = (
         (None, {
             'description': (
@@ -2224,8 +2229,68 @@ class AssistantRuleAdmin(ModelAdmin):
             ),
             'fields': ('title', 'phrases', 'answer', 'link_title', 'link_url', 'priority', 'is_active'),
         }),
+        ('ИИ чернова', {
+            'description': (
+                'Черновите от ИИ са написани по съдържанието на сайта. Запазването от човек '
+                'ги одобрява — тогава етикетът на отговора става „Отговор от сайта“.'
+            ),
+            'fields': ('origin', 'review_status', 'verified', 'ai_note', 'auto_publish_at', 'source_questions_display'),
+        }),
         ('Статистика', {'fields': ('hit_count', 'last_hit_at')}),
     )
+
+    def get_fieldsets(self, request, obj=None):
+        fieldsets = super().get_fieldsets(request, obj)
+        if obj is None or obj.origin != AssistantRule.Origin.AI:
+            return tuple(fieldset for fieldset in fieldsets if fieldset[0] != 'ИИ чернова')
+        return fieldsets
+
+    def save_model(self, request, obj, form, change):
+        # A person saved an AI draft: that is the approval.
+        if change and obj.origin == AssistantRule.Origin.AI and obj.review_status != AssistantRule.Review.APPROVED:
+            obj.review_status = AssistantRule.Review.APPROVED
+            obj.auto_publish_at = None
+            super().save_model(request, obj, form, change)
+            obj.source_questions.update(status=AssistantUnansweredQuestion.STATUS_RESOLVED)
+            return
+        super().save_model(request, obj, form, change)
+
+    @admin.display(description='Преглед', ordering='review_status')
+    def review_display(self, obj):
+        if obj.origin != AssistantRule.Origin.AI:
+            return '—'
+        if obj.review_status == AssistantRule.Review.PENDING:
+            if obj.is_active:
+                return 'ИИ, пуснато само — чака одобрение'
+            if obj.verified and obj.auto_publish_at:
+                return f'ИИ чернова — сама на {timezone.localtime(obj.auto_publish_at):%d.%m}'
+            return 'ИИ чернова — непотвърдена, няма да се пусне сама'
+        return obj.get_review_status_display()
+
+    @admin.display(description='Въпроси, от които е черновата')
+    def source_questions_display(self, obj):
+        questions = list(obj.source_questions.values_list('question', 'times_asked')[:10])
+        if not questions:
+            return '—'
+        return format_html_join(mark_safe('<br>'), '„{}“ ({} пъти)', questions)
+
+    @admin.action(description='Одобри избраните ИИ чернови', permissions=['change'])
+    def approve_rules(self, request, queryset):
+        from .ai.rule_drafts import approve_rule
+
+        rules = list(queryset.filter(origin=AssistantRule.Origin.AI).exclude(review_status=AssistantRule.Review.APPROVED))
+        for rule in rules:
+            approve_rule(rule)
+        self.message_user(request, f'Одобрени и включени: {len(rules)}.', messages.SUCCESS)
+
+    @admin.action(description='Отхвърли избраните ИИ чернови', permissions=['change'])
+    def reject_rules(self, request, queryset):
+        from .ai.rule_drafts import reject_rule
+
+        rules = list(queryset.filter(origin=AssistantRule.Origin.AI).exclude(review_status=AssistantRule.Review.REJECTED))
+        for rule in rules:
+            reject_rule(rule)
+        self.message_user(request, f'Отхвърлени и изключени: {len(rules)}.', messages.SUCCESS)
 
 
 @admin.register(AssistantUnansweredQuestion)
@@ -2235,7 +2300,7 @@ class AssistantUnansweredQuestionAdmin(ModelAdmin):
     list_display = ('question', 'times_asked', 'last_asked_at', 'status', 'create_rule_link')
     list_filter = ('status',)
     search_fields = ('question',)
-    readonly_fields = ('question', 'times_asked', 'first_asked_at', 'last_asked_at', 'status')
+    readonly_fields = ('question', 'times_asked', 'first_asked_at', 'last_asked_at', 'status', 'draft_rule', 'draft_checked_at')
     actions = ('mark_resolved',)
 
     def has_add_permission(self, request):
@@ -2245,13 +2310,124 @@ class AssistantUnansweredQuestionAdmin(ModelAdmin):
     def create_rule_link(self, obj):
         from urllib.parse import urlencode
 
+        if obj.draft_rule_id:
+            return format_html(
+                '<a href="{}">ИИ чернова: {}</a>',
+                reverse('admin:blog_assistantrule_change', args=[obj.draft_rule_id]),
+                obj.draft_rule.get_review_status_display().lower(),
+            )
         query = urlencode({'title': obj.question[:150], 'phrases': obj.question[:200]})
         return format_html('<a href="{}?{}">Създай правило</a>', reverse('admin:blog_assistantrule_add'), query)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('draft_rule')
 
     @admin.action(description='Маркирай като решени', permissions=['change'])
     def mark_resolved(self, request, queryset):
         updated = queryset.update(status=AssistantUnansweredQuestion.STATUS_RESOLVED)
         self.message_user(request, f'Маркирани като решени: {updated}.', messages.SUCCESS)
+
+
+class SchoolCalendarEventInline(TabularInline):
+    model = Event
+    fk_name = 'calendar_import'
+    extra = 0
+    can_delete = False
+    show_change_link = True
+    fields = ('title', 'start_datetime', 'end_datetime', 'attendees_text', 'published')
+    readonly_fields = fields
+    verbose_name = 'Дата'
+    verbose_name_plural = 'Ваканции и неучебни дни (поправете ги от „Събития“)'
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SchoolCalendarImport)
+class SchoolCalendarImportAdmin(ModelAdmin):
+    """Vacations read from the MON page: approve, or they go live on their own."""
+
+    list_display = ('school_year', 'order_reference', 'status', 'event_count', 'auto_publish_at', 'created_at')
+    list_filter = ('status', 'school_year')
+    inlines = (SchoolCalendarEventInline,)
+    actions = ('publish_selected', 'reject_selected')
+    actions_submit_line = ('publish_this_import', 'reject_this_import')
+    readonly_fields = (
+        'school_year', 'order_reference', 'source_link', 'status', 'verification_note',
+        'auto_publish_at', 'published_at', 'ai_model', 'created_at', 'source_text',
+    )
+    fieldsets = (
+        ('Състояние', {
+            'description': (
+                'Датите са извлечени от ИИ от страницата на МОН. Сайтът е проверил, че '
+                'всяка дата е в текста на МОН. Сравнете ги с текста отдолу и одобрете.'
+            ),
+            'fields': ('school_year', 'order_reference', 'status', 'verification_note', 'auto_publish_at', 'published_at'),
+        }),
+        ('Текст от МОН', {
+            'classes': ('collapse',),
+            'fields': ('source_link', 'source_text', 'ai_model', 'created_at'),
+        }),
+    )
+
+    def has_add_permission(self, request):
+        return False
+
+    def get_actions_submit_line(self, request, object_id):
+        calendar_import = SchoolCalendarImport.objects.filter(pk=object_id).only('status').first() if object_id else None
+        if calendar_import is None or calendar_import.status not in (
+            SchoolCalendarImport.Status.PENDING, SchoolCalendarImport.Status.NEEDS_REVIEW,
+        ):
+            return []
+        return super().get_actions_submit_line(request, object_id)
+
+    def has_publish_calendar_permission(self, request, object_id=None):
+        # A method, not a dotted permission: see PollDraftAdmin.has_publish_draft_permission.
+        return request.user.has_perm('blog.change_event')
+
+    @admin.display(description='Дати')
+    def event_count(self, obj):
+        return obj.events.count()
+
+    @admin.display(description='Източник')
+    def source_link(self, obj):
+        return format_html('<a href="{0}" target="_blank" rel="noopener">{0}</a>', obj.source_url)
+
+    def _publish(self, request, imports):
+        from .school_calendar import publish_import
+
+        done = 0
+        for calendar_import in imports:
+            if calendar_import.status in (SchoolCalendarImport.Status.PENDING, SchoolCalendarImport.Status.NEEDS_REVIEW):
+                publish_import(calendar_import)
+                done += 1
+        self.message_user(request, f'Публикувани графици: {done}. Датите вече се виждат в „Събития“.', messages.SUCCESS)
+
+    def _reject(self, request, imports):
+        from .school_calendar import reject_import
+
+        done = 0
+        for calendar_import in imports:
+            if calendar_import.status in (SchoolCalendarImport.Status.PENDING, SchoolCalendarImport.Status.NEEDS_REVIEW):
+                reject_import(calendar_import)
+                done += 1
+        self.message_user(request, f'Отхвърлени графици: {done}. Датите им са изтрити.', messages.SUCCESS)
+
+    @admin.action(description='Одобри и публикувай', permissions=['publish_calendar'])
+    def publish_selected(self, request, queryset):
+        self._publish(request, queryset)
+
+    @admin.action(description='Отхвърли', permissions=['publish_calendar'])
+    def reject_selected(self, request, queryset):
+        self._reject(request, queryset)
+
+    @unfold_action(description='Одобри и публикувай', permissions=['publish_calendar'], variant=ActionVariant.PRIMARY)
+    def publish_this_import(self, request, obj):
+        self._publish(request, [obj])
+
+    @unfold_action(description='Отхвърли', permissions=['publish_calendar'])
+    def reject_this_import(self, request, obj):
+        self._reject(request, [obj])
 
 
 @admin.register(MemeWeekResult)
@@ -2484,7 +2660,7 @@ class ConsentRecordAdmin(ModelAdmin):
 class SiteSettingsAdmin(ModelAdmin):
     change_form_template = 'admin/site_settings_change_form.html'
     list_display = ('__str__', 'maintenance_mode', 'enable_bell_suggestions', 'enable_weekly_poll', 'enable_meme_of_the_week', 'enable_user_registration', 'auto_verify_on_email_failure', 'enable_program_page', 'enable_ai')
-    readonly_fields = ('ai_connection_status', 'ai_knowledge_status')
+    readonly_fields = ('ai_connection_status', 'ai_knowledge_status', 'school_calendar_status')
     fieldsets = (
         (None, {
             'fields': (
@@ -2509,6 +2685,8 @@ class SiteSettingsAdmin(ModelAdmin):
                 'enable_ai_moderation',
                 'enable_ai_assistant',
                 'ai_assistant_use_ai',
+                'enable_ai_rule_drafts',
+                'ai_rule_drafts_per_day',
                 'ai_model_public',
                 'ai_model_student_text',
                 'ai_knowledge_status',
@@ -2526,6 +2704,29 @@ class SiteSettingsAdmin(ModelAdmin):
                 'ai_poll_auto_publish',
             ),
         }),
+        ('Календар: празници и ваканции', {
+            'description': (
+                'Официалните празници се изчисляват от сайта. Ваканциите се взимат от '
+                'страницата на МОН веднъж дневно; ИИ извлича датите, а сайтът проверява, '
+                'че всяка е в текста на МОН. Прегледайте ги в „Ваканции от МОН“.'
+            ),
+            'fields': (
+                'enable_school_holidays',
+                'enable_ai_school_calendar',
+                'school_calendar_source_url',
+                'school_calendar_status',
+            ),
+        }),
+        ('ИИ чернови: автоматично публикуване', {
+            'description': (
+                'Важи за ваканциите от МОН и за черновите на правила за асистента. '
+                'Пуска се само чернова, минала проверката.'
+            ),
+            'fields': (
+                'ai_drafts_auto_publish',
+                'ai_drafts_auto_publish_days',
+            ),
+        }),
         ('Екипен чат: автоматични съобщения', {
             'description': (
                 'Сайтът пише в екипния чат като „Сайтът (автоматично)“. '
@@ -2536,9 +2737,21 @@ class SiteSettingsAdmin(ModelAdmin):
                 'team_chat_notify_pending_digest',
                 'team_chat_notify_ai_flags',
                 'team_chat_notify_contact',
+                'team_chat_notify_ai_drafts',
             ),
         }),
     )
+
+    @admin.display(description='Последна проверка на МОН')
+    def school_calendar_status(self, obj):
+        latest = SchoolCalendarImport.objects.order_by('-created_at').first()
+        checked = (
+            timezone.localtime(obj.school_calendar_checked_at).strftime('%d.%m.%Y %H:%M')
+            if obj.school_calendar_checked_at else 'още не е проверявано'
+        )
+        if latest is None:
+            return f'{checked}. Още няма намерен график.'
+        return f'{checked}. Последен график: {latest.school_year} — {latest.get_status_display()}.'
 
     @admin.display(description='Знания на асистента')
     def ai_knowledge_status(self, obj):

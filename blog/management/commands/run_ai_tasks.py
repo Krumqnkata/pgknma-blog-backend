@@ -6,18 +6,23 @@ from blog.ai import config
 from blog.ai.client import AIQuotaExceeded
 from blog.ai.knowledge_index import sync_knowledge
 from blog.ai.polls import run_weekly_poll_tasks
+from blog.ai.rule_drafts import run_rule_drafts
 from blog.ai.moderation import CHECKED_MODELS, check_pending_content, pending_objects
 from blog.ai.summaries import post_needs_summary, public_posts_needing_summary, summarize_pending_posts
+from blog.school_calendar import run_school_calendar
 
-# polls first: Monday auto-publish needs no AI and must not wait behind a used-up quota.
-TASKS = ('polls', 'summaries', 'moderation', 'knowledge')
+# polls and calendar first: their automatic publishing needs no AI and must not
+# wait behind a used-up quota. rule_drafts last: it searches the fresh index.
+TASKS = ('polls', 'calendar', 'summaries', 'moderation', 'knowledge', 'rule_drafts')
 
 
 class Command(BaseCommand):
     help = (
         'Прави ИИ резюметата на статиите, ИИ проверката на ново съдържание и '
         'обновява знанията на ИИ асистента. Подготвя ИИ черновите за седмичната '
-        'анкета (от четвъртък) и пуска избраната в понеделник. Пуска се от systemd таймер на всеки 5 минути.'
+        'анкета (от четвъртък) и пуска избраната в понеделник. Добавя празниците и '
+        'ваканциите от МОН в „Събития“ и пише чернови на правила за асистента. '
+        'Пуска се от systemd таймер на всеки 5 минути.'
     )
 
     def add_arguments(self, parser):
@@ -63,6 +68,37 @@ class Command(BaseCommand):
                         failed=report['failed'],
                         published=f', публикувана „{published.title}“' if published else '',
                     )
+                )
+                continue
+            if task == 'calendar':
+                if options['dry_run']:
+                    self.stdout.write('calendar: празниците се добавят при всяко пускане, МОН се проверява веднъж дневно.')
+                    continue
+                try:
+                    report = run_school_calendar(site_settings, force=options['only'] == 'calendar')
+                except AIQuotaExceeded:
+                    self._quota_warning()
+                    return
+                imported = report['imported']
+                self.stdout.write(
+                    'calendar: нови празници {holidays}{imported}{published}.'.format(
+                        holidays=report['holidays'],
+                        imported=f', нов график на МОН {imported.school_year} ({imported.get_status_display()})' if imported else '',
+                        published=f', публикувани автоматично {len(report["published"])}' if report['published'] else '',
+                    )
+                )
+                continue
+            if task == 'rule_drafts':
+                if options['dry_run']:
+                    self.stdout.write('rule_drafts: черновите се правят за въпросите без отговор.')
+                    continue
+                try:
+                    report = run_rule_drafts(site_settings)
+                except AIQuotaExceeded:
+                    self._quota_warning()
+                    return
+                self.stdout.write(
+                    'rule_drafts: проверени въпроси {checked}, нови чернови {drafts}, пуснати автоматично {published}.'.format(**report)
                 )
                 continue
             if task == 'knowledge':
