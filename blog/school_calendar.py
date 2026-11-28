@@ -287,6 +287,7 @@ class CalendarItem:
     start: date
     end: date
     grades: str = ''
+    whole_school: bool = False
 
 
 def _parse_date(value):
@@ -364,17 +365,78 @@ def verify_items(items, block, school_year):
 
 # --- Import, approval and publishing ------------------------------------------
 
+# --- Grades: MON writes for grades I–XII, the school has only some of them ----
+
+_ROMAN_LOOKALIKES = str.maketrans({'І': 'I', 'Х': 'X', 'Ⅰ': 'I', 'Ⅴ': 'V', 'Ⅹ': 'X', 'і': 'I', 'х': 'X'})
+_ROMAN_VALUES = {'I': 1, 'V': 5, 'X': 10}
+_GRADE = r'(?:[IVX]+|\d{1,2})'
+
+
+def _grade_value(token):
+    if token.isdigit():
+        return int(token)
+    total, previous = 0, 0
+    for letter in reversed(token):
+        value = _ROMAN_VALUES[letter]
+        total += -value if value < previous else value
+        previous = max(previous, value)
+    return total
+
+
+def roman(number):
+    for value, letters in ((10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')):
+        if number >= value:
+            return letters + roman(number - value)
+    return ''
+
+
+def grade_numbers(text):
+    """{1, …, 11} for „I – ХІ клас“ (Cyrillic look-alike letters too). None if unreadable."""
+    text = (text or '').translate(_ROMAN_LOOKALIKES).upper()
+    numbers = set()
+    for first, last in re.findall(rf'\b({_GRADE})\s*[–—-]\s*({_GRADE})\b', text):
+        numbers.update(range(_grade_value(first), _grade_value(last) + 1))
+    rest = re.sub(rf'\b{_GRADE}\s*[–—-]\s*{_GRADE}\b', ' ', text)
+    numbers.update(_grade_value(token) for token in re.findall(rf'\b({_GRADE})\b', rest))
+    numbers = {number for number in numbers if 1 <= number <= 12}
+    return numbers or None
+
+
+def grades_label(numbers):
+    numbers = sorted(numbers)
+    if len(numbers) > 1 and numbers[-1] - numbers[0] == len(numbers) - 1:
+        return f'{roman(numbers[0])} – {roman(numbers[-1])} клас'
+    names = [roman(number) for number in numbers]
+    return (', '.join(names[:-1]) + ' и ' + names[-1] if len(names) > 1 else names[0]) + ' клас'
+
+
+def for_school(item, first_grade=8, last_grade=12):
+    """The item as it applies to the school's grades, or None if it does not apply."""
+    school = set(range(first_grade, last_grade + 1))
+    numbers = grade_numbers(item.grades) if item.grades else None
+    if item.grades and numbers is None:
+        return item  # a format we cannot read: keep MON's wording
+    applies = school if numbers is None else numbers & school
+    if not applies:
+        return None
+    label = grades_label(applies)
+    title = item.title.replace(item.grades, label) if item.grades and item.grades in item.title else item.title
+    return CalendarItem(item.kind, title, item.start, item.end, label, whole_school=applies == school)
+
+
 def _attendees(item):
     grades = f' ({item.grades})' if item.grades else ''
     if item.kind == 'vacation':
         return f'Ученици{grades}. За учителите е работно време.'
     if any(word in item.title.lower() for word in EXAM_WORDS):
-        exam_for = f'Изпит за {item.grades}. ' if item.grades else ''
+        exam_for = f'Изпит за {item.grades}. ' if item.grades and not item.whole_school else ''
         return f'{exam_for}Неучебен ден за учениците, които не се явяват на изпита.'
     return f'Ученици{grades}. Неучебен ден.'
 
 
 def _title(item):
+    if item.whole_school:
+        return item.title
     if item.grades and item.grades.replace(' ', '') not in item.title.replace(' ', ''):
         return f'{item.title} ({item.grades})'
     return item.title
@@ -424,6 +486,9 @@ def import_calendar(block, *, url, items, model, site_settings, now=None):
         )
         # A newer text for the same year replaces drafts nobody approved yet.
         _replace_older(calendar_import, (SchoolCalendarImport.Status.PENDING, SchoolCalendarImport.Status.NEEDS_REVIEW))
+        first_grade = site_settings.school_first_grade or 8
+        last_grade = max(first_grade, site_settings.school_last_grade or 12)
+        items = [school_item for school_item in (for_school(item, first_grade, last_grade) for item in items) if school_item]
         Event.objects.bulk_create([
             _new_event(
                 start=item.start, end=item.end, title=_title(item),
