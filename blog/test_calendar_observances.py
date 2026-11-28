@@ -78,6 +78,37 @@ class ObservanceEventTests(TestCase):
         self.assertFalse(Event.objects.filter(auto_key__startswith=f'observance:{baba_marta.pk}:').exists())
 
 
+class HandMadeDuplicateTests(TestCase):
+    def _manual(self, title, start, end, category='Holiday'):
+        return Event.objects.create(
+            title=title, category=category, location='ПГКНМА', description='.', attendees_text='8-12 клас; Учители',
+            start_datetime=timezone.make_aware(datetime.combine(start, datetime.min.time())),
+            end_datetime=timezone.make_aware(datetime.combine(end, datetime.max.time().replace(microsecond=0))),
+        )
+
+    def test_hand_made_new_year_over_two_days_wins(self):
+        from .school_calendar import create_holiday_events
+
+        create_holiday_events(date(2026, 11, 28))
+        self.assertTrue(Event.objects.filter(auto_key='holiday:2027-01-01').exists())
+        self._manual('Нова година', date(2026, 12, 31), date(2027, 1, 1))  # typed in later, 31.12–01.01
+        create_holiday_events(date(2026, 11, 28))
+        self.assertFalse(Event.objects.filter(auto_key='holiday:2027-01-01').exists())
+        self.assertEqual(Event.objects.filter(title='Нова година').count(), 1)
+
+    def test_vacation_does_not_hide_christmas(self):
+        from .school_calendar import create_holiday_events
+
+        self._manual('Коледна ваканция', date(2026, 12, 24), date(2027, 1, 3))
+        create_holiday_events(date(2026, 11, 28))
+        self.assertTrue(Event.objects.filter(auto_key='holiday:2026-christmas').exists())
+
+    def test_hand_made_observance_is_not_doubled(self):
+        self._manual('Ден на програмиста', date(2027, 9, 13), date(2027, 9, 13), category='Academic')
+        create_observance_events(date(2026, 11, 28))
+        self.assertEqual(Event.objects.filter(title='Ден на програмиста').count(), 1)
+
+
 @override_settings(**AI_KEYS)
 class LastSchoolDayAndPasteTests(TestCase):
     def setUp(self):
