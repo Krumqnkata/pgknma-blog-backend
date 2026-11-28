@@ -22,6 +22,7 @@ POLLS = 'team_chat_notify_polls'
 PENDING_DIGEST = 'team_chat_notify_pending_digest'
 AI_FLAGS = 'team_chat_notify_ai_flags'
 CONTACT = 'team_chat_notify_contact'
+AI_DRAFTS = 'team_chat_notify_ai_drafts'
 
 
 def _enabled(switch):
@@ -109,6 +110,50 @@ def week_without_poll(monday):
         'а ИИ не потвърди верния отговор на нито една. Можете да изберете чернова ръчно.'
     )
     return post(text, switch=POLLS, once_since=_local_midnight(monday))
+
+
+# --- AI drafts: vacations and assistant rules --------------------------------
+
+def calendar_import_ready(calendar_import):
+    if calendar_import.status == calendar_import.Status.PENDING:
+        when = timezone.localtime(calendar_import.auto_publish_at).strftime('%d.%m.%Y')
+        text = (
+            f'📅 Намерен е графикът на МОН за учебната {calendar_import.school_year} г. '
+            f'({calendar_import.events.count()} ваканции и неучебни дни). Прегледайте го в '
+            f'„Ваканции от МОН“. Ако никой не го одобри, ще се публикува сам на {when}.'
+        )
+    else:
+        text = (
+            f'📅 Намерен е графикът на МОН за учебната {calendar_import.school_year} г., но '
+            'проверката откри разминаване с текста на МОН. Прегледайте го ръчно в „Ваканции от МОН“ — '
+            'няма да се публикува сам.'
+        )
+    return post(text, switch=AI_DRAFTS, attach=calendar_import)
+
+
+def calendar_published_automatically(calendar_import):
+    text = f'📅 Ваканциите за учебната {calendar_import.school_year} г. са публикувани автоматично в „Събития“.'
+    return post(text, switch=AI_DRAFTS, attach=calendar_import)
+
+
+def rule_drafts_ready(count):
+    if not count:
+        return None
+    text = (
+        f'🤖 ИИ подготви {count} {"чернова" if count == 1 else "чернови"} на правила за асистента '
+        'от въпросите без отговор. Прегледайте ги в „Чернови на правила (ИИ)“.'
+    )
+    return post(text, switch=AI_DRAFTS, once_since=timezone.now() - timedelta(hours=12))
+
+
+def rule_published_automatically(count):
+    if not count:
+        return None
+    text = (
+        f'🤖 {count} {"правило" if count == 1 else "правила"} от ИИ се пуснаха автоматично. '
+        'Отговорите им са с етикет „ИИ“, докато не ги одобрите.'
+    )
+    return post(text, switch=AI_DRAFTS)
 
 
 # --- Moderation ------------------------------------------------------------

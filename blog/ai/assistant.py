@@ -99,7 +99,7 @@ def answer_question(question, *, user=None, history=(), site_settings=None, rese
     if rule is None:
         rule = match_builtin(AskContext(question, user=user, history=history, site_settings=site_settings))
     if rule is not None:
-        return AssistantResult(rule.text, rule.sources, 'rule', rule.key)
+        return AssistantResult(rule.text, rule.sources, 'ai' if rule.ai_written else 'rule', rule.key)
 
     if not config.assistant_ai_enabled(site_settings):
         log_unanswered(question)

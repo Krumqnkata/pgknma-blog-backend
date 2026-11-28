@@ -105,3 +105,26 @@ def unanswered_questions(request):
     return _badge(_cached_count('unanswered', lambda: AssistantUnansweredQuestion.objects.filter(
         status=AssistantUnansweredQuestion.STATUS_NEW,
     ).count()))
+
+
+def rule_drafts_pending(request):
+    user = _user(request)
+    if user is None or not user.has_perm('blog.change_assistantrule'):
+        return None
+    from .models import AssistantRule
+
+    return _badge(_cached_count('rule-drafts', lambda: AssistantRule.objects.filter(
+        origin=AssistantRule.Origin.AI,
+        review_status=AssistantRule.Review.PENDING,
+    ).count()))
+
+
+def calendar_imports_pending(request):
+    user = _user(request)
+    if user is None or not user.has_perm('blog.change_schoolcalendarimport'):
+        return None
+    from .models import SchoolCalendarImport
+
+    return _badge(_cached_count('calendar-imports', lambda: SchoolCalendarImport.objects.filter(
+        status__in=(SchoolCalendarImport.Status.PENDING, SchoolCalendarImport.Status.NEEDS_REVIEW),
+    ).count()))

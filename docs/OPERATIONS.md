@@ -100,6 +100,7 @@ systemctl list-timers pgknma-ai.timer
 journalctl -u pgknma-ai.service -n 100 --no-pager
 python manage.py run_ai_tasks --dry-run         # колко записа чакат, без да вика ИИ
 python manage.py run_ai_tasks --only knowledge  # обнови индекса на асистента веднага
+python manage.py run_ai_tasks --only calendar   # празници + провери МОН веднага
 ```
 
 ### Data retention
