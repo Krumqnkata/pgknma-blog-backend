@@ -2714,6 +2714,8 @@ class SiteSettingsAdmin(ModelAdmin):
                 'enable_school_holidays',
                 'enable_ai_school_calendar',
                 'school_calendar_source_url',
+                'school_first_grade',
+                'school_last_grade',
                 'school_calendar_status',
             ),
         }),

@@ -3102,6 +3102,17 @@ class SiteSettings(models.Model):
         verbose_name="Календар: страница на МОН",
         help_text="Сменете само ако МОН премести страницата „Ваканции“.",
     )
+    school_first_grade = models.PositiveSmallIntegerField(
+        default=8,
+        validators=[MinValueValidator(1), MaxValueValidator(12)],
+        verbose_name="Календар: първи клас в училището",
+        help_text="МОН пише ваканциите за I–XII клас. В календара се показват само класовете на училището.",
+    )
+    school_last_grade = models.PositiveSmallIntegerField(
+        default=12,
+        validators=[MinValueValidator(1), MaxValueValidator(12)],
+        verbose_name="Календар: последен клас в училището",
+    )
     school_calendar_checked_at = models.DateTimeField(
         null=True,
         blank=True,

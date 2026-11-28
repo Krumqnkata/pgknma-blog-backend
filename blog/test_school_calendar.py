@@ -19,6 +19,8 @@ from .school_calendar import (
     check_mon_page,
     create_holiday_events,
     extract_calendar_block,
+    for_school,
+    grade_numbers,
     order_reference_of,
     orthodox_easter,
     parse_items,
@@ -45,7 +47,7 @@ MON_ITEMS = [
     ('non_school_day', 'Неучебен ден (втори ДЗИ)', '2027-05-21', '2027-05-21', ''),
     ('non_school_day', 'Неучебен ден', '2027-05-25', '2027-05-25', ''),
     ('non_school_day', 'Неучебен ден (НВО по български език и литература)', '2027-06-18', '2027-06-18', ''),
-    ('non_school_day', 'Неучебен ден (НВО по математика)', '2027-06-21', '2027-06-21', ''),
+    ('non_school_day', 'Неучебен ден (НВО по математика)', '2027-06-21', '2027-06-21', 'VII и X клас'),
 ]
 
 
@@ -122,6 +124,25 @@ class HolidayTests(TestCase):
         self.assertFalse(Event.objects.filter(auto_key='holiday:2027-03-03').exists())
 
 
+class SchoolGradeTests(TestCase):
+    def test_reads_mon_grades(self):
+        self.assertEqual(grade_numbers('І – ХІ клас'), set(range(1, 12)))  # Cyrillic І and Х
+        self.assertEqual(grade_numbers('VII и X клас'), {7, 10})
+        self.assertEqual(grade_numbers('8 – 12 клас'), set(range(8, 13)))
+        self.assertIsNone(grade_numbers(''))
+
+    def test_only_the_schools_grades(self):
+        spring = for_school(CalendarItem('vacation', 'Пролетна ваканция', date(2027, 4, 3), date(2027, 4, 11), 'І – ХІ клас'))
+        self.assertEqual(spring.grades, 'VIII – XI клас')
+        self.assertFalse(spring.whole_school)
+        christmas = for_school(CalendarItem('vacation', 'Коледна ваканция', date(2026, 12, 24), date(2027, 1, 3)))
+        self.assertEqual(christmas.grades, 'VIII – XII клас')
+        self.assertTrue(christmas.whole_school)
+        self.assertIsNone(for_school(CalendarItem('vacation', 'X', date(2027, 7, 1), date(2027, 7, 2), 'V – VІ клас')))
+        exam = for_school(CalendarItem('non_school_day', 'НВО (VII и X клас)', date(2027, 6, 21), date(2027, 6, 21), 'VII и X клас'))
+        self.assertEqual((exam.grades, exam.title), ('X клас', 'НВО (X клас)'))
+
+
 class MonPageTests(TestCase):
     def setUp(self):
         self.block = extract_calendar_block(MON_HTML)
@@ -176,6 +197,11 @@ class MonImportTests(TestCase):
         self.assertFalse(calendar_import.events.filter(published=True).exists())
         spring = calendar_import.events.get(title='Пролетна ваканция (XII клас)')
         self.assertIn('За учителите е работно време', spring.attendees_text)
+        self.assertTrue(calendar_import.events.filter(title='Пролетна ваканция (VIII – XI клас)').exists())
+        christmas = calendar_import.events.get(title='Коледна ваканция')
+        self.assertEqual(christmas.attendees_text, 'Ученици (VIII – XII клас). За учителите е работно време.')
+        nvo = calendar_import.events.get(title__contains='НВО по математика')
+        self.assertTrue(nvo.attendees_text.startswith('Изпит за X клас.'))
         exam = calendar_import.events.get(title__contains='ДЗИ по български')
         self.assertIn('не се явяват', exam.attendees_text)
         self.assertEqual(bot_messages().count(), 1)
