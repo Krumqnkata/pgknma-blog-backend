@@ -81,8 +81,9 @@ class Command(BaseCommand):
                     return
                 imported = report['imported']
                 self.stdout.write(
-                    'calendar: нови празници {holidays}{imported}{published}.'.format(
+                    'calendar: нови празници {holidays}, нови отбелязвани дни {observances}{imported}{published}.'.format(
                         holidays=report['holidays'],
+                        observances=report['observances'],
                         imported=f', нов график на МОН {imported.school_year} ({imported.get_status_display()})' if imported else '',
                         published=f', публикувани автоматично {len(report["published"])}' if report['published'] else '',
                     )

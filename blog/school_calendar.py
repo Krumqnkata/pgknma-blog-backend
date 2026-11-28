@@ -23,6 +23,7 @@ from datetime import date, datetime, time, timedelta
 
 import requests
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from blog import team_chat_bot
@@ -169,6 +170,29 @@ def _manual_holiday_on(start, end):
     )
 
 
+def _same_name(first, second):
+    """„Нова година“ ~ „Нова година“, „Ден на труда“ ~ „Ден на труда (1 май)“, but not
+    „Коледна ваканция“ ~ „Коледа (Бъдни вечер…)“."""
+    from blog.ai.text import contains_stem, stems
+
+    first_stems, second_stems = stems(first), stems(second)
+    if not first_stems or not second_stems:
+        return False
+    small, big = sorted((first_stems, second_stems), key=len)
+    return all(contains_stem(big, stem) for stem in small)
+
+
+def _manual_duplicate(title, start, end, category=None):
+    """A hand-made event with the same name on overlapping days."""
+    queryset = Event.objects.filter(auto_key='', start_datetime__lt=_day_start(end + timedelta(days=1))).filter(
+        Q(end_datetime__gte=_day_start(start))
+        | Q(end_datetime__isnull=True, start_datetime__gte=_day_start(start))
+    )
+    if category:
+        queryset = queryset.filter(category=category)
+    return any(_same_name(title, other) for other in queryset.values_list('title', flat=True))
+
+
 def _new_event(*, start, end, title, description, attendees, key, published, calendar_import=None, now=None,
                category=HOLIDAY_CATEGORY, location=NATIONWIDE):
     now = now or timezone.now()
@@ -199,15 +223,19 @@ def create_holiday_events(today=None):
         if holiday.end >= today
     ]
     existing = set(Event.objects.filter(auto_key__in=[holiday.key for holiday in holidays]).values_list('auto_key', flat=True))
-    events = [
-        _new_event(
+    events = []
+    for holiday in holidays:
+        if _manual_duplicate(holiday.title, holiday.start, holiday.end, HOLIDAY_CATEGORY):
+            # Somebody typed it in by hand: theirs stays, ours goes.
+            Event.objects.filter(auto_key=holiday.key).delete()
+            continue
+        if holiday.key in existing or _manual_holiday_on(holiday.start, holiday.end):
+            continue
+        events.append(_new_event(
             start=holiday.start, end=holiday.end, title=holiday.title,
             description=holiday.description, attendees=holiday.attendees,
             key=holiday.key, published=True,
-        )
-        for holiday in holidays
-        if holiday.key not in existing and not _manual_holiday_on(holiday.start, holiday.end)
-    ]
+        ))
     Event.objects.bulk_create(events)
     return len(events)
 
@@ -246,7 +274,7 @@ def create_observance_events(today=None, observances=None):
             category=observance.category, location='Училище',
         )
         for observance, year, start, end in planned
-        if _observance_key(observance, year) not in existing
+        if _observance_key(observance, year) not in existing and not _manual_duplicate(observance.title, start, end)
     ]
     Event.objects.bulk_create(events)
     return len(events)
