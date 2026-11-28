@@ -77,6 +77,7 @@ ADMIN_NAVIGATION = (
             _item("Публикации", "/admin/blog/posts/", "article", *_permissions("blog", "posts"), badge="blog.admin_badges.posts_pending", badge_variant="warning"),
             _item("Събития", "/admin/blog/event/", "event", *_permissions("blog", "event")),
             _item("Ваканции от МОН", "/admin/blog/schoolcalendarimport/", "beach_access", *_permissions("blog", "schoolcalendarimport"), badge="blog.admin_badges.calendar_imports_pending", badge_variant="warning"),
+            _item("Отбелязвани дни", "/admin/blog/calendarobservance/", "celebration", *_permissions("blog", "calendarobservance")),
             _item("Официални известия", "/admin/blog/notification/", "notifications", *_permissions("blog", "notification")),
             _item("Учебна програма", "/admin/blog/scheduleentry/", "calendar_month", *_permissions("blog", "scheduleentry")),
             _item("Категории", "/admin/blog/category/", "label", *_permissions("blog", "category")),

@@ -262,7 +262,7 @@ class MonImportTests(TestCase):
         self.assertEqual(fetch.call_count, 3)
 
     def test_switched_off(self):
-        site_settings = settings_for_calendar(enable_ai_school_calendar=False, enable_school_holidays=False)
+        site_settings = settings_for_calendar(enable_ai_school_calendar=False, enable_school_holidays=False, enable_school_observances=False)
         fetch = Mock(return_value=MON_HTML)
         report = run_school_calendar(site_settings, now=self.now, fetch=fetch)
         fetch.assert_not_called()

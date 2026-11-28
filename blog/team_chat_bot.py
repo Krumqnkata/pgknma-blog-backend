@@ -131,6 +131,14 @@ def calendar_import_ready(calendar_import):
     return post(text, switch=AI_DRAFTS, attach=calendar_import)
 
 
+def calendar_page_unreachable():
+    text = (
+        '📅 Сайтът не успя да прочете страницата на МОН с ваканциите (МОН не позволява достъп от сървъра). '
+        'Отворете mon.bg/dyasno-menyu/vakantsii, копирайте текста и го поставете в „Ваканции от МОН → Добави“.'
+    )
+    return post(text, switch=AI_DRAFTS, once_since=timezone.now() - timedelta(days=7))
+
+
 def calendar_published_automatically(calendar_import):
     text = f'📅 Ваканциите за учебната {calendar_import.school_year} г. са публикувани автоматично в „Събития“.'
     return post(text, switch=AI_DRAFTS, attach=calendar_import)

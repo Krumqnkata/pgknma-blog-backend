@@ -25,7 +25,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from blog import team_chat_bot
-from blog.models import Event, SchoolCalendarImport
+from blog.models import CalendarObservance, Event, SchoolCalendarImport
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,8 @@ BLOCK_START = 'Ваканции и неучебни дни за учебната
 BLOCK_END_MARKERS = ('Национален дворец', 'Календар ваканции', 'Електронни страници')
 MAX_BLOCK_CHARS = 6000
 MAX_ITEM_DAYS = 21
-KINDS = {'vacation': 'Ваканция', 'non_school_day': 'Неучебен ден'}
+KINDS = {'vacation': 'Ваканция', 'non_school_day': 'Неучебен ден', 'last_school_day': 'Последен учебен ден'}
+KIND_CATEGORY = {'last_school_day': 'Academic'}
 EXAM_WORDS = ('изпит', 'дзи', 'нво', 'матур')
 
 
@@ -167,14 +168,15 @@ def _manual_holiday_on(start, end):
     )
 
 
-def _new_event(*, start, end, title, description, attendees, key, published, calendar_import=None, now=None):
+def _new_event(*, start, end, title, description, attendees, key, published, calendar_import=None, now=None,
+               category=HOLIDAY_CATEGORY, location=NATIONWIDE):
     now = now or timezone.now()
     return Event(
         title=title[:255],
         start_datetime=_day_start(start),
         end_datetime=_day_end(end),
-        location=NATIONWIDE,
-        category=HOLIDAY_CATEGORY,
+        location=location,
+        category=category,
         description=description,
         attendees_text=attendees[:255],
         published=published,
@@ -207,6 +209,58 @@ def create_holiday_events(today=None):
     ]
     Event.objects.bulk_create(events)
     return len(events)
+
+
+# --- Observed days (not days off) ----------------------------------------------
+
+OBSERVANCE_NOTE = 'Отбелязва се в училище. Това не е почивен ден.'
+
+
+def _observance_key(observance, year):
+    return f'observance:{observance.pk}:{year}'
+
+
+def create_observance_events(today=None, observances=None):
+    """Add this and next year's observed days that are still ahead. Returns the count."""
+    today = today or timezone.localdate()
+    if observances is None:
+        observances = CalendarObservance.objects.filter(is_active=True)
+    planned = []
+    for observance in observances:
+        for year in (today.year, today.year + 1):
+            start = observance.date_in(year)
+            if start is None:
+                continue
+            end = start + timedelta(days=max(1, observance.duration_days) - 1)
+            if end >= today:
+                planned.append((observance, year, start, end))
+    existing = set(Event.objects.filter(
+        auto_key__in=[_observance_key(observance, year) for observance, year, _, _ in planned],
+    ).values_list('auto_key', flat=True))
+    events = [
+        _new_event(
+            start=start, end=end, title=observance.title,
+            description='\n\n'.join(part for part in (observance.description.strip(), OBSERVANCE_NOTE) if part),
+            attendees='Всички. Не е почивен ден.', key=_observance_key(observance, year), published=True,
+            category=observance.category, location='Училище',
+        )
+        for observance, year, start, end in planned
+        if _observance_key(observance, year) not in existing
+    ]
+    Event.objects.bulk_create(events)
+    return len(events)
+
+
+def refresh_observance(observance, today=None):
+    """After an edit in the admin: replace the observance's upcoming events."""
+    today = today or timezone.localdate()
+    Event.objects.filter(
+        auto_key__startswith=f'observance:{observance.pk}:',
+        end_datetime__gte=_day_start(today),
+    ).delete()
+    if observance.is_active:
+        return create_observance_events(today, [observance])
+    return 0
 
 
 # --- The MON page ------------------------------------------------------------
@@ -410,6 +464,48 @@ def grades_label(numbers):
     return (', '.join(names[:-1]) + ' и ' + names[-1] if len(names) > 1 else names[0]) + ' клас'
 
 
+_DATE = r'\d{2}\.\d{2}\.\d{4}'
+_GRADES_BEFORE_KLAS = re.compile(
+    r'((?:[IVXІХ]+|\d{1,2})(?:\s*(?:[–—-]|и|,)\s*(?:[IVXІХ]+|\d{1,2}))*)\s*клас'
+)
+
+
+def grades_in_text(item, text):
+    """The grades MON writes next to the item's dates, e.g. „І – ХІ клас“; '' = all grades.
+
+    Read from the MON text itself, so a model that forgets the grades cannot
+    turn „I–XI“ into „everybody“. None when the dates are not in the text.
+    """
+    plain = _plain_dates(text)
+    start_text = f'{item.start:%d.%m.%Y}'
+    own = {start_text, f'{item.end:%d.%m.%Y}'}
+    found = []
+    # The same date can be listed for several groups („02.07.2027 г. V – VІ клас … 02.07.2027 г. VII – ХІ клас“).
+    for occurrence in re.finditer(re.escape(start_text), plain):
+        rest = plain[occurrence.start():]
+        others = [match for match in re.finditer(_DATE, rest) if match.group() not in own]
+        end = others[0].start() if others else min(len(rest), 300)
+        segment = rest[:end]
+        # „05.05.2027 г. и 07.05.2027 г. – неучебни дни за І – ХІ клас“: the grades follow the next date.
+        if 'клас' not in segment and others and re.fullmatch(r'[\sг.и,]*', re.sub(_DATE, '', segment)):
+            end = others[1].start() if len(others) > 1 else min(len(rest), end + 300)
+            segment = rest[:end]
+        match = _GRADES_BEFORE_KLAS.search(re.sub(_DATE, ' ', segment))
+        found.append(match.group(1).strip() if match else '')
+    if not found:
+        return None
+    if '' in found:
+        return ''
+    return ' и '.join(dict.fromkeys(found)) + ' клас'
+
+
+def with_text_grades(item, text):
+    grades = grades_in_text(item, text)
+    if grades is None or grades == item.grades:
+        return item
+    return CalendarItem(item.kind, item.title, item.start, item.end, grades)
+
+
 def for_school(item, first_grade=8, last_grade=12):
     """The item as it applies to the school's grades, or None if it does not apply."""
     school = set(range(first_grade, last_grade + 1))
@@ -426,6 +522,8 @@ def for_school(item, first_grade=8, last_grade=12):
 
 def _attendees(item):
     grades = f' ({item.grades})' if item.grades else ''
+    if item.kind == 'last_school_day':
+        return f'Ученици{grades}. Край на втория учебен срок.'
     if item.kind == 'vacation':
         return f'Ученици{grades}. За учителите е работно време.'
     if any(word in item.title.lower() for word in EXAM_WORDS):
@@ -466,35 +564,49 @@ def _replace_older(calendar_import, statuses):
         previous.save(update_fields=['status'])
 
 
-def import_calendar(block, *, url, items, model, site_settings, now=None):
-    """Store the dates as unpublished events. Returns the SchoolCalendarImport."""
+def block_hash(block):
+    return hashlib.sha256(block.encode('utf-8')).hexdigest()
+
+
+def import_calendar(block, *, url, items, model, site_settings, now=None, calendar_import=None):
+    """Store the dates as unpublished events. Returns the SchoolCalendarImport.
+
+    `calendar_import`: an unsaved instance to fill (the admin's „paste the text“ form).
+    """
     now = now or timezone.now()
     school_year = school_year_of(block)
     problems = verify_items(items, block, school_year)
     days = max(1, site_settings.ai_drafts_auto_publish_days or 7)
     with transaction.atomic():
-        calendar_import = SchoolCalendarImport.objects.create(
-            school_year=school_year or '?',
-            order_reference=order_reference_of(block),
-            source_url=url,
-            source_text=block,
-            source_hash=hashlib.sha256(block.encode('utf-8')).hexdigest(),
-            status=SchoolCalendarImport.Status.NEEDS_REVIEW if problems else SchoolCalendarImport.Status.PENDING,
-            verification_note='\n'.join(problems) if problems else 'Всички дати са намерени в текста на МОН.',
-            auto_publish_at=None if problems else now + timedelta(days=days),
-            ai_model=model,
-        )
+        calendar_import = calendar_import or SchoolCalendarImport()
+        calendar_import.school_year = school_year or '?'
+        calendar_import.order_reference = order_reference_of(block)
+        calendar_import.source_url = url
+        calendar_import.source_text = block
+        calendar_import.source_hash = block_hash(block)
+        calendar_import.status = SchoolCalendarImport.Status.NEEDS_REVIEW if problems else SchoolCalendarImport.Status.PENDING
+        calendar_import.verification_note = '\n'.join(problems) if problems else 'Всички дати са намерени в текста на МОН.'
+        calendar_import.auto_publish_at = None if problems else now + timedelta(days=days)
+        calendar_import.ai_model = model
+        calendar_import.save()
         # A newer text for the same year replaces drafts nobody approved yet.
         _replace_older(calendar_import, (SchoolCalendarImport.Status.PENDING, SchoolCalendarImport.Status.NEEDS_REVIEW))
         first_grade = site_settings.school_first_grade or 8
         last_grade = max(first_grade, site_settings.school_last_grade or 12)
-        items = [school_item for school_item in (for_school(item, first_grade, last_grade) for item in items) if school_item]
+        school_items = {}
+        for item in items:
+            school_item = for_school(with_text_grades(item, block), first_grade, last_grade)
+            if school_item:
+                # Two MON groups can become the same school group (V–VI and VII–XI → VIII–XI).
+                school_items.setdefault((school_item.kind, school_item.start, school_item.end, school_item.grades), school_item)
+        items = list(school_items.values())
         Event.objects.bulk_create([
             _new_event(
                 start=item.start, end=item.end, title=_title(item),
                 description=_description(item, calendar_import), attendees=_attendees(item),
                 key=_item_key(item, school_year), published=False,
                 calendar_import=calendar_import, now=now,
+                category=KIND_CATEGORY.get(item.kind, HOLIDAY_CATEGORY),
             )
             for item in items
             if not _manual_holiday_on(item.start, item.end)
@@ -548,8 +660,7 @@ def check_mon_page(site_settings, *, now=None, fetch=fetch_mon_page):
 
     Raises AIQuotaExceeded. Network and AI errors are logged and retried next day.
     """
-    from blog.ai import config, prompts
-    from blog.ai.client import AIQuotaExceeded, AIUnavailable, run_chat
+    from blog.ai.client import AIQuotaExceeded, AIUnavailable
 
     now = now or timezone.now()
     url = site_settings.school_calendar_source_url or 'https://www.mon.bg/dyasno-menyu/vakantsii/'
@@ -557,34 +668,52 @@ def check_mon_page(site_settings, *, now=None, fetch=fetch_mon_page):
         block = extract_calendar_block(fetch(url))
     except (requests.RequestException, ValueError) as exc:
         logger.warning('Could not read the MON vacations page: %s', exc)
+        team_chat_bot.calendar_page_unreachable()
         return None
     if not block:
         logger.warning('The MON vacations page has no „%s“ block.', BLOCK_START)
+        team_chat_bot.calendar_page_unreachable()
         return None
-    digest = hashlib.sha256(block.encode('utf-8')).hexdigest()
-    if SchoolCalendarImport.objects.filter(source_hash=digest).exists():
+    if SchoolCalendarImport.objects.filter(source_hash=block_hash(block)).exists():
         return None
-
-    model = config.public_model(site_settings)
     try:
-        result = run_chat(
-            model=model,
-            messages=[
-                {'role': 'system', 'content': prompts.SCHOOL_CALENDAR_SYSTEM},
-                {'role': 'user', 'content': block},
-            ],
-            max_tokens=1500,
-            temperature=0,
-        )
-        items = parse_items(result.text)
+        items, model = read_calendar_text(block, site_settings)
     except AIQuotaExceeded:
         raise
     except (AIUnavailable, CalendarParseError) as exc:
         logger.warning('The AI could not read the MON vacations: %s', exc)
         return None
-    calendar_import = import_calendar(block, url=url, items=items, model=result.model, site_settings=site_settings, now=now)
+    calendar_import = import_calendar(block, url=url, items=items, model=model, site_settings=site_settings, now=now)
     team_chat_bot.calendar_import_ready(calendar_import)
     return calendar_import
+
+
+def block_from_text(text):
+    """The calendar block from pasted text (or the whole text, if the heading is missing)."""
+    text = re.sub(r'\s+', ' ', html.unescape(text or '')).strip()
+    if BLOCK_START not in text:
+        return text[:MAX_BLOCK_CHARS]
+    return extract_calendar_block(text)
+
+
+def read_calendar_text(block, site_settings):
+    """Ask the AI for the dates in the MON text. Returns (items, model).
+
+    Raises AIQuotaExceeded, AIUnavailable or CalendarParseError.
+    """
+    from blog.ai import config, prompts
+    from blog.ai.client import run_chat
+
+    result = run_chat(
+        model=config.public_model(site_settings),
+        messages=[
+            {'role': 'system', 'content': prompts.SCHOOL_CALENDAR_SYSTEM},
+            {'role': 'user', 'content': block},
+        ],
+        max_tokens=1800,
+        temperature=0,
+    )
+    return parse_items(result.text), result.model
 
 
 def run_school_calendar(site_settings, *, now=None, force=False, fetch=fetch_mon_page):
@@ -592,9 +721,11 @@ def run_school_calendar(site_settings, *, now=None, force=False, fetch=fetch_mon
     from blog.ai.client import credentials_configured
 
     now = now or timezone.now()
-    report = {'holidays': 0, 'imported': None, 'published': []}
+    report = {'holidays': 0, 'observances': 0, 'imported': None, 'published': []}
     if site_settings.enable_school_holidays:
         report['holidays'] = create_holiday_events(timezone.localdate(now))
+    if site_settings.enable_school_observances:
+        report['observances'] = create_observance_events(timezone.localdate(now))
     if site_settings.ai_drafts_auto_publish:
         report['published'] = auto_publish_due(now)
 
