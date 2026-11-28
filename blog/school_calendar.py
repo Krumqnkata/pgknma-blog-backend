@@ -14,6 +14,7 @@ would flood everybody.
 
 import hashlib
 import html
+from html.parser import HTMLParser
 import json
 import logging
 import re
@@ -265,10 +266,36 @@ def refresh_observance(observance, today=None):
 
 # --- The MON page ------------------------------------------------------------
 
+class _TextOnly(HTMLParser):
+    """The visible text of a page (no scripts or styles). Linear, unlike regex tag stripping."""
+
+    SKIPPED = {'script', 'style', 'noscript'}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.skipping = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIPPED:
+            self.skipping += 1
+        self.parts.append(' ')
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIPPED and self.skipping:
+            self.skipping -= 1
+        self.parts.append(' ')
+
+    def handle_data(self, data):
+        if not self.skipping:
+            self.parts.append(data)
+
+
 def _page_text(raw_html):
-    text = re.sub(r'(?is)<(script|style|noscript)\b.*?</\1>', ' ', raw_html)
-    text = re.sub(r'(?s)<[^>]+>', ' ', text)
-    return re.sub(r'\s+', ' ', html.unescape(text)).strip()
+    parser = _TextOnly()
+    parser.feed(raw_html)
+    parser.close()
+    return re.sub(r'\s+', ' ', ''.join(parser.parts)).strip()
 
 
 def extract_calendar_block(raw_html):
