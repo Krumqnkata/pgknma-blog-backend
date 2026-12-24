@@ -1,10 +1,12 @@
-# Bulgarian texts for the admin theme (django-unfold has no Bulgarian translation).
-# Only strings that Django's own Bulgarian catalog does not already translate.
+# Bulgarian texts for the admin theme (django-unfold has no Bulgarian translation)
+# and, at the end, for the errors of Django, REST Framework and the login tokens:
+# strings without a Bulgarian translation, or with one people do not understand.
 # After editing run:  python manage.py compile_admin_translations
 msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: bg\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 msgid "Welcome back to"
 msgstr "Добре дошли отново в"
@@ -255,3 +257,350 @@ msgstr "запис в журнала"
 
 msgid "log entries"
 msgstr "записи в журнала"
+
+# ---- Errors: Login and sessions (Simple JWT)
+
+msgid "No active account found with the given credentials"
+msgstr "Грешно потребителско име или парола. Проверете ги и опитайте пак."
+
+msgid "No active account found for the given token."
+msgstr "Профилът вече не е активен."
+
+msgid "Token is invalid or expired"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token is invalid"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token is expired"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token is blacklisted"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token has wrong type"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token has no type"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token has no id"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token has no '{}' claim"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token '{}' claim has expired"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Given token not valid for any token type"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Token contained no recognizable user identification"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Authorization header must contain two space-delimited values"
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "The user's password has been changed."
+msgstr "Паролата е сменена. Влезте с новата парола."
+
+msgid "User is inactive"
+msgstr "Профилът е деактивиран."
+
+msgid "User not found"
+msgstr "Профилът не е намерен. Влезте отново."
+
+# ---- Errors: Site API (Django REST Framework)
+
+msgid "Authentication credentials were not provided."
+msgstr "Влезте в профила си, за да продължите."
+
+msgid "Incorrect authentication credentials."
+msgstr "Сесията изтече. Влезте отново."
+
+msgid "Unable to log in with provided credentials."
+msgstr "Грешно потребителско име или парола. Проверете ги и опитайте пак."
+
+msgid "You do not have permission to perform this action."
+msgstr "Нямате права за това действие."
+
+msgid "Not found."
+msgstr "Съдържанието не е намерено. Може да е изтрито или преместено."
+
+msgid "A server error occurred."
+msgstr "Нещо се обърка при нас. Опитайте пак след малко."
+
+msgid "Invalid input."
+msgstr "Данните не са попълнени правилно."
+
+msgid "Malformed request."
+msgstr "Данните не стигнаха правилно до сайта. Опитайте пак."
+
+msgid "Method \"{method}\" not allowed."
+msgstr "Това действие не е възможно тук."
+
+msgid "Unsupported media type \"{media_type}\" in request."
+msgstr "Този вид файл не се приема."
+
+msgid "Could not satisfy the request Accept header."
+msgstr "Заявката не може да се изпълни. Презаредете страницата и опитайте пак."
+
+msgid "Request was throttled."
+msgstr "Твърде много опити за кратко време."
+
+msgid "This field may not be null."
+msgstr "Това поле е задължително."
+
+msgid "Not a valid string."
+msgstr "Въведете текст."
+
+msgid "Must be a valid boolean."
+msgstr "Изберете „да“ или „не“."
+
+msgid "Must be a valid UUID."
+msgstr "Невалиден код. Презаредете страницата и опитайте пак."
+
+msgid "Ensure this field has no more than {max_length} characters."
+msgstr "Текстът е твърде дълъг: най-много {max_length} знака."
+
+msgid "Ensure this field has at least {min_length} characters."
+msgstr "Текстът е твърде кратък: поне {min_length} знака."
+
+msgid "Ensure this field has no more than {max_length} elements."
+msgstr "Изберете най-много {max_length}."
+
+msgid "Ensure this field has at least {min_length} elements."
+msgstr "Изберете поне {min_length}."
+
+msgid "This list may not be empty."
+msgstr "Изберете поне едно."
+
+msgid "This selection may not be empty."
+msgstr "Изберете поне едно."
+
+msgid "This dictionary may not be empty."
+msgstr "Изберете поне едно."
+
+msgid "\"{input}\" is not a valid choice."
+msgstr "„{input}“ не е сред възможностите. Изберете друга."
+
+msgid "Invalid pk \"{pk_value}\" - object does not exist."
+msgstr "Избраното вече не съществува. Презаредете страницата и опитайте пак."
+
+msgid "Incorrect type. Expected pk value, received {data_type}."
+msgstr "Изборът не е валиден. Презаредете страницата и опитайте пак."
+
+msgid "Object with {slug_name}={value} does not exist."
+msgstr "Избраното вече не съществува. Презаредете страницата и опитайте пак."
+
+msgid "Invalid data. Expected a dictionary, but got {datatype}."
+msgstr "Данните не стигнаха правилно до сайта. Презаредете страницата и опитайте пак."
+
+msgid "Expected a list of items but got type \"{input_type}\"."
+msgstr "Данните не стигнаха правилно до сайта. Презаредете страницата и опитайте пак."
+
+msgid "Expected a dictionary of items but got type \"{input_type}\"."
+msgstr "Данните не стигнаха правилно до сайта. Презаредете страницата и опитайте пак."
+
+msgid "Value must be valid JSON."
+msgstr "Данните не са в правилния вид."
+
+msgid "A valid integer is required."
+msgstr "Въведете цяло число."
+
+msgid "A valid biginteger is required."
+msgstr "Въведете цяло число."
+
+msgid "A valid number is required."
+msgstr "Въведете число."
+
+msgid "Integer value too large to convert to float"
+msgstr "Числото е твърде голямо."
+
+msgid "String value too large."
+msgstr "Стойността е твърде дълга."
+
+msgid "Ensure this value is less than or equal to {max_value}."
+msgstr "Най-голямата възможна стойност е {max_value}."
+
+msgid "Ensure this value is greater than or equal to {min_value}."
+msgstr "Най-малката възможна стойност е {min_value}."
+
+msgid "Date has wrong format. Use one of these formats instead: {format}."
+msgstr "Датата не е в правилния вид ({format})."
+
+msgid "Datetime has wrong format. Use one of these formats instead: {format}."
+msgstr "Датата и часът не са в правилния вид ({format})."
+
+msgid "Time has wrong format. Use one of these formats instead: {format}."
+msgstr "Часът не е в правилния вид ({format})."
+
+msgid "Datetime value out of range."
+msgstr "Датата е извън възможните граници."
+
+msgid "Invalid datetime for the timezone \"{timezone}\"."
+msgstr "Този час не съществува заради смяната на времето. Изберете друг."
+
+msgid "Enter a valid \"slug\" consisting of Unicode letters, numbers, underscores, or hyphens."
+msgstr "Използвайте само букви, цифри, „_“ и „-“."
+
+msgid "This value does not match the required pattern."
+msgstr "Стойността не е в правилния вид."
+
+msgid "Surrogate characters are not allowed: U+{code_point:X}."
+msgstr "В текста има знак, който не може да се запише. Изтрийте го и опитайте пак."
+
+msgid "This field must be unique."
+msgstr "Тази стойност вече е заета."
+
+msgid "The fields {field_names} must make a unique set."
+msgstr "Такъв запис вече има."
+
+msgid "The submitted data was not a file. Check the encoding type on the form."
+msgstr "Файлът не стигна до сайта. Изберете го отново."
+
+msgid "No filename could be determined."
+msgstr "Файлът няма име. Преименувайте го и опитайте пак."
+
+msgid "Ensure this filename has at most {max_length} characters (it has {length})."
+msgstr "Името на файла е твърде дълго: най-много {max_length} знака (сега са {length})."
+
+msgid "Invalid page."
+msgstr "Няма такава страница."
+
+# ---- Errors: Forms and admin (Django)
+
+msgid "No file was submitted."
+msgstr "Изберете файл."
+
+msgid "No file was submitted. Check the encoding type on the form."
+msgstr "Файлът не стигна до сайта. Изберете го отново."
+
+msgid "The submitted file is empty."
+msgstr "Файлът е празен. Изберете друг."
+
+msgid "Upload a valid image. The file you uploaded was either not an image or a corrupted image."
+msgstr "Файлът не е снимка или е повреден. Изберете друг."
+
+msgid "File extension “%(extension)s” is not allowed. Allowed extensions are: %(allowed_extensions)s."
+msgstr "Файлове „.%(extension)s“ не се приемат. Подходящи са: %(allowed_extensions)s."
+
+msgid "Enter a valid URL."
+msgstr "Въведете целия адрес, например https://example.com."
+
+msgid "Enter a valid email address."
+msgstr "Въведете валиден имейл, например ime@example.com."
+
+msgid "Enter a valid value."
+msgstr "Стойността не е в правилния вид."
+
+msgid "Enter a valid date."
+msgstr "Въведете дата, например 24.12.2026."
+
+msgid "Enter a valid time."
+msgstr "Въведете час, например 14:30."
+
+msgid "Enter a valid date/time."
+msgstr "Въведете дата и час, например 24.12.2026 14:30."
+
+msgid "Enter a valid JSON."
+msgstr "Данните не са в правилния вид (JSON)."
+
+msgid "This field cannot be null."
+msgstr "Това поле е задължително."
+
+msgid "Null characters are not allowed."
+msgstr "В текста има невидим знак, който не може да се запише. Изтрийте го и опитайте пак."
+
+msgid "Ensure this value is greater than or equal to %(limit_value)s."
+msgstr "Най-малката възможна стойност е %(limit_value)s."
+
+msgid "Ensure this value is less than or equal to %(limit_value)s."
+msgstr "Най-голямата възможна стойност е %(limit_value)s."
+
+msgid "Select a valid choice. %(value)s is not one of the available choices."
+msgstr "„%(value)s“ не е сред възможностите. Изберете друга."
+
+msgid "Select a valid choice. That choice is not one of the available choices."
+msgstr "Избраното не е сред възможностите. Изберете друго."
+
+msgid "%(model)s instance with %(field)s %(value)r is not a valid choice."
+msgstr "Избраният запис вече не съществува или не може да се ползва тук. Изберете друг."
+
+msgid "“%(pk)s” is not a valid value."
+msgstr "Избраното вече не съществува. Презаредете страницата и опитайте пак."
+
+msgid "“%(value)s” value must be either True or False."
+msgstr "Изберете „да“ или „не“."
+
+msgid "%(model_name)s with this %(field_label)s already exists."
+msgstr "Вече има запис със същото поле „%(field_label)s“."
+
+msgid "%(model_name)s with this %(field_labels)s already exists."
+msgstr "Вече има запис със същите полета: %(field_labels)s."
+
+msgid "The inline value did not match the parent instance."
+msgstr "Един от редовете долу е от друг запис. Презаредете страницата и опитайте пак."
+
+msgid "ManagementForm data is missing or has been tampered with. Missing fields: %(field_names)s. You may need to file a bug report if the issue persists."
+msgstr "Формата не стигна цялата до сайта, може би заради твърде много или големи файлове. Презаредете страницата и опитайте пак."
+
+msgid "Items must be selected in order to perform actions on them. No items have been changed."
+msgstr "Първо отбележете поне един запис. Нищо не е променено."
+
+msgid "No action selected."
+msgstr "Първо изберете действие от менюто."
+
+msgid "%(name)s with ID “%(key)s” doesn’t exist. Perhaps it was deleted?"
+msgstr "Този запис не съществува. Може би вече е изтрит. (%(name)s, № %(key)s)"
+
+msgid "Please enter the correct %(username)s and password for a staff account. Note that both fields may be case-sensitive."
+msgstr "Грешно потребителско име или парола, или профилът няма достъп до админ панела. Внимавайте за главни и малки букви."
+
+msgid "You are authenticated as %(username)s, but are not authorized to access this page. Would you like to login to a different account?"
+msgstr "Влезли сте като %(username)s, но нямате достъп до тази страница. Искате ли да влезете с друг профил?"
+
+msgid "Something’s wrong with your database installation. Make sure the appropriate database tables have been created, and make sure the database is readable by the appropriate user."
+msgstr "Базата данни не отговаря правилно. Опитайте пак след малко и ако не се оправи, кажете на човека, който поддържа сайта."
+
+msgid "Your old password was entered incorrectly. Please enter it again."
+msgstr "Сегашната парола е грешна. Въведете я отново."
+
+msgid "The two password fields didn’t match."
+msgstr "Двете пароли не съвпадат. Напишете ги еднакво."
+
+msgid "This account is inactive."
+msgstr "Този профил е деактивиран."
+
+msgid "Enter a valid username. This value may contain only letters, numbers, and @/./+/-/_ characters."
+msgstr "Потребителското име може да съдържа само букви, цифри и знаците @ . + - _ (без интервали)."
+
+msgid "The password is too similar to the %(verbose_name)s."
+msgstr "Паролата прилича твърде много на полето „%(verbose_name)s“. Изберете друга."
+
+msgid "This password is too common."
+msgstr "Тази парола е твърде лесна за отгатване. Изберете друга."
+
+msgid "This password is entirely numeric."
+msgstr "Паролата не може да е само от цифри. Добавете и букви."
+
+msgid "This password is too short. It must contain at least %d character."
+msgid_plural "This password is too short. It must contain at least %d characters."
+msgstr[0] "Паролата е твърде къса. Нужен е поне %d знак."
+msgstr[1] "Паролата е твърде къса. Нужни са поне %d знака."
+
+msgid "Ensure this value has at most %(limit_value)d character (it has %(show_value)d)."
+msgid_plural "Ensure this value has at most %(limit_value)d characters (it has %(show_value)d)."
+msgstr[0] "Текстът е твърде дълъг: най-много %(limit_value)d знак (сега са %(show_value)d)."
+msgstr[1] "Текстът е твърде дълъг: най-много %(limit_value)d знака (сега са %(show_value)d)."
+
+msgid "Ensure this value has at least %(limit_value)d character (it has %(show_value)d)."
+msgid_plural "Ensure this value has at least %(limit_value)d characters (it has %(show_value)d)."
+msgstr[0] "Текстът е твърде кратък: поне %(limit_value)d знак (сега са %(show_value)d)."
+msgstr[1] "Текстът е твърде кратък: поне %(limit_value)d знака (сега са %(show_value)d)."
+
+msgid "Ensure this filename has at most %(max)d character (it has %(length)d)."
+msgid_plural "Ensure this filename has at most %(max)d characters (it has %(length)d)."
+msgstr[0] "Името на файла е твърде дълго: най-много %(max)d знак (сега са %(length)d)."
+msgstr[1] "Името на файла е твърде дълго: най-много %(max)d знака (сега са %(length)d)."

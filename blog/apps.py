@@ -11,6 +11,7 @@ class BlogConfig(AppConfig):
         from . import push_signals  # noqa: F401
         from . import notification_event_signals  # noqa: F401
         from . import team_chat_bot_signals  # noqa: F401
+        from . import system_status  # noqa: F401  (remembers when the server started)
         from .admin_chat import install_team_chat_admin_sharing
         from .admin_roles import sync_admin_roles_after_migrate
 

@@ -658,7 +658,7 @@ class Settings(models.Model):
             and Settings.objects.filter(singleton_key=self.singleton_key)
             .exists()
         ):
-            raise ValidationError("Може да има само един Valentine конфигурационен запис.")
+            raise ValidationError("Настройките за валентинките вече съществуват. Променете тях, вместо да добавяте нови.")
         self.full_clean()
         return super().save(*args, **kwargs)
 

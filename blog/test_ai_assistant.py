@@ -218,7 +218,7 @@ class AnswerFlowTests(TestCase):
         post.assert_not_called()
 
     def test_ai_answers_from_the_matching_knowledge(self):
-        fake, calls = fake_cloudflare('Сайтът се прави от Александър и Крум.')
+        fake, calls = fake_cloudflare('Сайтът се прави от Александър и Крум.\n[[ИЗТОЧНИК: /developers]]')
         with patch('blog.ai.client.requests.post', side_effect=fake):
             result = answer_question('Кой прави сайта, екипът?', site_settings=self.site_settings)
         self.assertEqual(result.answer_source, 'ai')
@@ -231,7 +231,8 @@ class AnswerFlowTests(TestCase):
         fake, _ = fake_cloudflare('Не знам това. [[НЕ_ЗНАМ]]')
         with patch('blog.ai.client.requests.post', side_effect=fake):
             result = answer_question('Кой е екипът на кухнята?', site_settings=self.site_settings)
-        self.assertEqual(result.answer_source, 'none')
+        self.assertEqual(result.answer_source, 'ai')
+        self.assertEqual(result.sources, [{'title': 'Контакт', 'url': '/contact'}])
         self.assertNotIn('[[', result.answer)
         self.assertTrue(AssistantUnansweredQuestion.objects.filter(question='Кой е екипът на кухнята?').exists())
 
@@ -335,7 +336,7 @@ class KnowledgeIndexTests(TestCase):
         self.assertEqual(keyword_hits[0].title, 'Екип')
 
 
-@override_settings(**AI_KEYS, AI_ASSISTANT_DAILY_LIMIT=50)
+@override_settings(**AI_KEYS)
 class ConversationApiTests(APITestCase):
     url = '/api/ai/assistant/'
 
@@ -424,7 +425,7 @@ class FollowUpFixTests(TestCase):
             content_hash='x',
         )
         retrieval._cache['key'] = None
-        fake, _ = fake_cloudflare('Олимпиадата по информатика спечелиха Иван и Мария от 11Б. [[НЕ_ЗНАМ]]')
+        fake, _ = fake_cloudflare('Олимпиадата по информатика спечелиха Иван и Мария от 11Б. [[НЕ_ЗНАМ]]\n[[ИЗТОЧНИК: /post/1]]')
         with patch('blog.ai.client.requests.post', side_effect=fake):
             result = answer_question('Кой спечели олимпиадата по информатика?', site_settings=self.site_settings)
         self.assertEqual(result.answer_source, 'ai')

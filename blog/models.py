@@ -25,11 +25,7 @@ from .avatars import (
 )
 from .team_chat_storage import team_chat_protected_storage
 from .post_images import make_post_image_variants
-from .ai.models_catalog import (
-    DEFAULT_PUBLIC_MODEL as DEFAULT_PUBLIC_AI_MODEL,
-    DEFAULT_STUDENT_TEXT_MODEL as DEFAULT_STUDENT_TEXT_AI_MODEL,
-    MODEL_CHOICES as AI_MODEL_CHOICES,
-)
+from .video_storage import protected_video_storage
 
 
 def team_chat_attachment_upload_path(instance, filename):
@@ -564,8 +560,8 @@ class Comments(models.Model):
         ):
             raise ValidationError({
                 'parent': (
-                    'Родителският коментар не принадлежи '
-                    'към тази публикация.'
+                    'Коментарът, на който отговаряте, '
+                    'е от друга публикация.'
                 )
             })
 
@@ -1480,7 +1476,7 @@ class PollAnswer(models.Model):
             and self.selected_option.question_id != self.question_id
         ):
             raise ValidationError({
-                'selected_option': "Избраната опция не принадлежи към въпроса."
+                'selected_option': "Този отговор не е от избраната анкета."
             })
 
     def save(self, *args, **kwargs):
@@ -2704,6 +2700,77 @@ class PostDocument(models.Model):
         verbose_name_plural = "Документи към публикации"
 
 
+def post_video_source_path(instance, filename):
+    return f'{instance.pk}/original'
+
+
+def post_video_file_path(instance, filename):
+    # Not below posts/<id>/: a video is uploaded before a new post is saved.
+    # The random part keeps videos of unpublished posts from being guessed.
+    return f'post-videos/{instance.pk}/{uuid.uuid4().hex}.mp4'
+
+
+def post_video_poster_path(instance, filename):
+    return f'post-videos/{instance.pk}/{uuid.uuid4().hex}.jpg'
+
+
+class PostVideo(models.Model):
+    """A video in a post, kept on our own server.
+
+    The uploaded original is private. The server makes a small copy for the
+    web from it (blog/videos.py) and then deletes the original.
+    """
+
+    class Status(models.TextChoices):
+        UPLOADING = 'uploading', 'Качва се'
+        QUEUED = 'queued', 'Чака обработка'
+        PROCESSING = 'processing', 'Обработва се'
+        READY = 'ready', 'Готово'
+        FAILED = 'failed', 'Неуспешно'
+
+    post = models.ForeignKey(
+        Posts, related_name='videos', on_delete=models.CASCADE, null=True, blank=True,
+        verbose_name='Публикация', help_text='Празно, докато публикацията не е записана.',
+    )
+    title = models.CharField(
+        max_length=150, blank=True, verbose_name='Заглавие',
+        help_text='Показва се под видеото. По избор.',
+    )
+    position = models.PositiveIntegerField(default=0, verbose_name='Позиция')
+    status = models.CharField(
+        max_length=12, choices=Status.choices, default=Status.UPLOADING, verbose_name='Състояние',
+    )
+    error = models.CharField(max_length=300, blank=True, verbose_name='Причина за грешката')
+    progress = models.PositiveSmallIntegerField(default=0, verbose_name='Обработено (%)')
+    source = models.FileField(
+        storage=protected_video_storage, upload_to=post_video_source_path, blank=True,
+        verbose_name='Качен оригинал', help_text='Изтрива се, щом видеото стане готово.',
+    )
+    video = models.FileField(upload_to=post_video_file_path, blank=True, verbose_name='Видео за сайта')
+    poster = models.FileField(upload_to=post_video_poster_path, blank=True, verbose_name='Кадър преди пускане')
+    original_name = models.CharField(max_length=200, blank=True, verbose_name='Име на файла')
+    original_size = models.PositiveBigIntegerField(default=0, verbose_name='Размер на оригинала')
+    size = models.PositiveBigIntegerField(default=0, verbose_name='Размер на сайта')
+    duration = models.PositiveIntegerField(default=0, verbose_name='Продължителност (секунди)')
+    width = models.PositiveIntegerField(default=0, verbose_name='Ширина')
+    height = models.PositiveIntegerField(default=0, verbose_name='Височина')
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='uploaded_post_videos', verbose_name='Качено от',
+    )
+    attempts = models.PositiveSmallIntegerField(default=0, editable=False, verbose_name='Опити за обработка')
+    heartbeat_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name='Последен знак от обработката')
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name='Качено на')
+
+    class Meta:
+        verbose_name = 'Видео към публикация'
+        verbose_name_plural = 'Видеа към публикации'
+        ordering = ('position', 'pk')
+
+    def __str__(self):
+        return self.title or self.original_name or f'Видео {self.pk}'
+
+
 class Event(models.Model):
     title = models.CharField(max_length=255, verbose_name="Заглавие", help_text="Име на събитието.")
     start_datetime = models.DateTimeField(verbose_name="Начална дата и час", help_text="Кога започва събитието.")
@@ -3057,7 +3124,114 @@ class Changelog(models.Model):
         return f"Промени от {self.updated_at.strftime('%Y-%m-%d %H:%M')}"
 
 
+class AIProvider(models.Model):
+    """A company (or server) whose AI models the site can use. Managed in the admin."""
+
+    class Kind(models.TextChoices):
+        CLOUDFLARE = 'cloudflare', 'Cloudflare Workers AI'
+        OPENAI = 'openai', 'Съвместим с OpenAI (OpenAI, Mistral, Groq, OpenRouter и др.)'
+        ANTHROPIC = 'anthropic', 'Anthropic (Claude)'
+
+    name = models.CharField(max_length=80, unique=True, verbose_name='Име')
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.OPENAI, verbose_name='Вид')
+    is_active = models.BooleanField(
+        default=False, verbose_name='Включен',
+        help_text='Включете го, след като въведете ключа.',
+    )
+    base_url = models.URLField(
+        max_length=300, blank=True, verbose_name='Адрес на API',
+        help_text='Само за „Съвместим с OpenAI“, напр. https://api.openai.com/v1. За Cloudflare и Anthropic оставете празно.',
+    )
+    account_id = models.CharField(
+        max_length=80, blank=True, verbose_name='Номер на акаунта',
+        help_text='Само за Cloudflare. Празно = от настройките на сървъра.',
+    )
+    api_key_encrypted = models.TextField(blank=True, editable=False, verbose_name='Ключ (шифрован)')
+    student_text_allowed = models.BooleanField(
+        default=False, verbose_name='Може да получава текст от ученици',
+        help_text=(
+            'Нужно е за асистента и за модерацията. Включете го само ако условията на доставчика '
+            'позволяват ученици под 18 г. и той не обучава модели с текстовете. '
+            'Добавете го и в политиката за поверителност.'
+        ),
+    )
+    note = models.CharField(max_length=300, blank=True, verbose_name='Бележка')
+    last_success_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name='Последен успешен отговор')
+    last_error_at = models.DateTimeField(null=True, blank=True, editable=False, verbose_name='Последна грешка на')
+    last_error = models.CharField(max_length=300, blank=True, editable=False, verbose_name='Последна грешка')
+
+    class Meta:
+        verbose_name = 'ИИ доставчик'
+        verbose_name_plural = 'ИИ доставчици'
+        ordering = ('-is_active', 'name')
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def api_key(self):
+        from .ai.secrets import decrypt
+
+        own = decrypt(self.api_key_encrypted)
+        if own or self.kind != self.Kind.CLOUDFLARE:
+            return own
+        return settings.CF_API_TOKEN
+
+    @property
+    def cloudflare_account(self):
+        return self.account_id or settings.CF_ACCOUNT_ID
+
+    @property
+    def is_configured(self):
+        """Everything a request needs is filled in."""
+        if not self.api_key:
+            return False
+        if self.kind == self.Kind.CLOUDFLARE:
+            return bool(self.cloudflare_account)
+        return self.kind == self.Kind.ANTHROPIC or bool(self.base_url)
+
+    @property
+    def is_ready(self):
+        return self.is_active and self.is_configured
+
+
+class AIModel(models.Model):
+    """One model of a provider that can be chosen in „Настройки на сайта“."""
+
+    provider = models.ForeignKey(AIProvider, on_delete=models.CASCADE, related_name='models', verbose_name='Доставчик')
+    label = models.CharField(max_length=120, verbose_name='Име в менюто', help_text='Както да се вижда в настройките.')
+    model_id = models.CharField(
+        max_length=160, verbose_name='Име на модела при доставчика',
+        help_text='Препишете го точно от страницата с модели на доставчика, напр. @cf/openai/gpt-oss-120b.',
+    )
+    note = models.CharField(max_length=300, blank=True, verbose_name='Бележка', help_text='Напр. цена или за какво е добър.')
+
+    class Meta:
+        verbose_name = 'ИИ модел'
+        verbose_name_plural = 'ИИ модели'
+        ordering = ('provider__name', 'label')
+        constraints = [
+            models.UniqueConstraint(fields=('provider', 'model_id'), name='unique_ai_model_per_provider'),
+        ]
+
+    def __str__(self):
+        return f'{self.label} · {self.provider.name}'
+
+    @property
+    def is_ready(self):
+        return self.provider.is_ready
+
+
 class SiteSettings(models.Model):
+    class AssistantMode(models.TextChoices):
+        AI_FIRST = 'ai_first', 'ИИ отговаря сам, с данни от сайта'
+        RULES_FIRST = 'rules_first', 'Първо готовите отговори, после ИИ'
+
+    class VideoHeight(models.IntegerChoices):
+        P480 = 480, '480p — най-лек файл'
+        P720 = 720, '720p — препоръчително'
+        P1080 = 1080, '1080p — най-ясно, но тежко'
+
     singleton_key = models.PositiveSmallIntegerField(
         default=1,
         unique=True,
@@ -3104,12 +3278,10 @@ class SiteSettings(models.Model):
         verbose_name="ИИ: асистент за посетителите",
         help_text="Чат, който отговаря на въпроси само от съдържанието на сайта.",
     )
-    ai_model_public = models.CharField(
-        max_length=120,
-        choices=AI_MODEL_CHOICES,
-        default=DEFAULT_PUBLIC_AI_MODEL,
+    ai_public_model = models.ForeignKey(
+        AIModel, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
         verbose_name="ИИ модел за публично съдържание",
-        help_text="Използва се за резюметата на статиите и за черновите на анкетите. Числата са неврони за 1 милион токена (вход / изход).",
+        help_text="За резюметата на статиите, черновите на анкетите и ваканциите от МОН.",
     )
     enable_ai_poll_drafts = models.BooleanField(
         default=True,
@@ -3167,22 +3339,49 @@ class SiteSettings(models.Model):
             "Ако няма потвърдена, тази седмица остава без анкета."
         ),
     )
-    ai_model_student_text = models.CharField(
-        max_length=120,
-        choices=AI_MODEL_CHOICES,
-        default=DEFAULT_STUDENT_TEXT_AI_MODEL,
-        verbose_name="ИИ модел за текстове от ученици",
+    ai_student_model = models.ForeignKey(
+        AIModel, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+        verbose_name="ИИ модел за модерацията",
         help_text=(
-            "Използва се за модерацията и за асистента. Препоръчва се Mistral, "
-            "защото работи на сървърите на Cloudflare."
+            "Чете коментари, песни и мемета от ученици и пише черновите на правила. "
+            "Доставчикът му трябва да е разрешен за текст от ученици."
         ),
+    )
+    ai_assistant_model = models.ForeignKey(
+        AIModel, on_delete=models.PROTECT, null=True, blank=True, related_name='+',
+        verbose_name="ИИ модел за асистента",
+        help_text="Отговаря на посетителите. Доставчикът му трябва да е разрешен за текст от ученици.",
     )
     ai_assistant_use_ai = models.BooleanField(
         default=True,
-        verbose_name="ИИ асистент: ИИ за въпроси без правило",
+        verbose_name="ИИ асистент: ползва ИИ",
         help_text=(
-            "Асистентът първо търси готов отговор в правилата. Изключете това, "
-            "за да отговаря само по правила — тогава не се изпращат заявки към Cloudflare."
+            "Изключете това, за да отговаря само с готовите отговори — "
+            "тогава въпросите не се изпращат към ИИ."
+        ),
+    )
+    ai_assistant_mode = models.CharField(
+        max_length=12,
+        choices=AssistantMode.choices,
+        default=AssistantMode.AI_FIRST,
+        verbose_name="ИИ асистент: как отговаря",
+        help_text=(
+            "При „ИИ отговаря сам“ готовите отговори и данните от сайта се дават на ИИ и той "
+            "съставя отговора. Ако ИИ не работи, посетителят получава готовия отговор."
+        ),
+    )
+    ai_assistant_instructions = models.TextField(
+        blank=True,
+        max_length=2000,
+        verbose_name="ИИ асистент: допълнителни указания",
+        help_text="Как да говори и какво да знае, напр. „Говори на „ти“ и бъди по-шеговит“. По избор.",
+    )
+    ai_assistant_daily_limit = models.PositiveSmallIntegerField(
+        default=70,
+        verbose_name="ИИ асистент: отговори от ИИ на ден (най-много)",
+        help_text=(
+            "За всички посетители общо. При безплатния план на Cloudflare 70 оставят място и за "
+            "резюметата и модерацията. След лимита работят готовите отговори."
         ),
     )
     enable_ai_rule_drafts = models.BooleanField(
@@ -3260,6 +3459,32 @@ class SiteSettings(models.Model):
         help_text="Съобщение, когато има нови чернови и когато чернова е пусната автоматично.",
     )
 
+    video_max_mb = models.PositiveSmallIntegerField(
+        default=100,
+        validators=[MinValueValidator(1), MaxValueValidator(2000)],
+        verbose_name="Видео: най-голям файл (MB)",
+        help_text=(
+            "Размерът на файла, който се качва. Качва се на части, затова може и над 100 MB. "
+            "Сайтът после прави по-лека версия."
+        ),
+    )
+    video_max_minutes = models.PositiveSmallIntegerField(
+        default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(60)],
+        verbose_name="Видео: най-много минути",
+    )
+    video_max_per_post = models.PositiveSmallIntegerField(
+        default=3,
+        validators=[MinValueValidator(1), MaxValueValidator(10)],
+        verbose_name="Видео: най-много в една публикация",
+    )
+    video_max_height = models.PositiveSmallIntegerField(
+        choices=VideoHeight.choices,
+        default=VideoHeight.P720,
+        verbose_name="Видео: качество на сайта",
+        help_text="По-ниското качество се зарежда по-бързо с мобилен интернет. Важи за новите видеа.",
+    )
+
     def __str__(self):
         # Shown as the page title and in the breadcrumbs instead of "SiteSettings object (1)".
         return "Настройки на сайта"
@@ -3279,7 +3504,7 @@ class SiteSettings(models.Model):
         if not self.pk:
             if SiteSettings.objects.exists():
                 raise ValidationError(
-                    'Може да съществува само един обект с настройки на сайта.'
+                    'Настройките на сайта вече съществуват. Променете тях, вместо да добавяте нови.'
                 )
             self.pk = 1
         return super(SiteSettings, self).save(*args, **kwargs)

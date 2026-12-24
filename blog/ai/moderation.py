@@ -15,7 +15,7 @@ from django.utils import timezone
 from blog.models import AIContentCheck, BellSongSuggestion, Comments, MemeOfWeek
 
 from . import config, prompts
-from .client import AIQuotaExceeded, AIUnavailable, run_chat
+from .client import AIQuotaExceeded, AIUnavailable, model_name, run_chat
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,7 @@ def check_object(obj, text_builder, model):
     text = text_builder(obj).strip()
     check.attempts += 1
     check.checked_at = timezone.now()
-    check.model_name = model
+    check.model_name = model_name(model)[:120]
     if not text:
         check.verdict, check.category, check.reason = AIContentCheck.VERDICT_OK, '', ''
         check.save()

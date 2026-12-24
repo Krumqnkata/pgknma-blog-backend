@@ -106,7 +106,7 @@ def normalize_avatar(uploaded_file):
             width, height = image.size
             if width < 1 or height < 1 or width * height > AVATAR_MAX_PIXELS:
                 raise _avatar_validation_error(
-                    'Изображението е с прекалено големи размери.'
+                    'Снимката е твърде голяма. Намалете я и опитайте пак.'
                 )
 
             image.load()
@@ -133,7 +133,7 @@ def normalize_avatar(uploaded_file):
         raise
     except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError):
         raise _avatar_validation_error(
-            'Файлът не е валидно или поддържано изображение.'
+            'Файлът не е снимка или е повреден. Изберете JPEG, PNG или WebP.'
         )
     finally:
         try:
@@ -169,7 +169,7 @@ def set_profile_avatar(profile, uploaded_file, *, source, user_selected):
 
 def set_profile_preset(profile, preset_id):
     if preset_id not in AVATAR_PRESET_IDS:
-        raise ValidationError({'preset_id': ['Невалиден готов аватар.']})
+        raise ValidationError({'preset_id': ['Този аватар вече го няма. Изберете друг.']})
     profile.avatar = None
     profile.avatar_source = profile.AvatarSource.PRESET
     profile.avatar_preset = preset_id

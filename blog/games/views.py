@@ -30,7 +30,7 @@ class ActionSerializer(serializers.Serializer):
     def validate_action(self, value):
         import json
         if len(json.dumps(value)) > 3000:
-            raise serializers.ValidationError('Твърде голямо действие.')
+            raise serializers.ValidationError('Отговорът е твърде дълъг.')
         return value
 
 

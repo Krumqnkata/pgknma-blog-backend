@@ -9,11 +9,15 @@ from blog.ai.polls import run_weekly_poll_tasks
 from blog.ai.rule_drafts import run_rule_drafts
 from blog.ai.moderation import CHECKED_MODELS, check_pending_content, pending_objects
 from blog.ai.summaries import post_needs_summary, public_posts_needing_summary, summarize_pending_posts
+from blog.models import PostVideo
 from blog.school_calendar import run_school_calendar
+from blog.videos import delete_unused, process_queue
 
-# polls and calendar first: their automatic publishing needs no AI and must not
-# wait behind a used-up quota. rule_drafts last: it searches the fresh index.
-TASKS = ('polls', 'calendar', 'summaries', 'moderation', 'knowledge', 'rule_drafts')
+# videos first: normally there are none, it only finishes what an interrupted
+# process_videos left behind. Then polls and calendar: their automatic
+# publishing needs no AI and must not wait behind a used-up quota.
+# rule_drafts last: it searches the fresh index.
+TASKS = ('videos', 'polls', 'calendar', 'summaries', 'moderation', 'knowledge', 'rule_drafts')
 
 
 class Command(BaseCommand):
@@ -52,6 +56,13 @@ class Command(BaseCommand):
         tasks = [options['only']] if options['only'] else list(TASKS)
 
         for task in tasks:
+            if task == 'videos':
+                if options['dry_run']:
+                    waiting = PostVideo.objects.filter(status=PostVideo.Status.QUEUED).count()
+                    self.stdout.write(f'videos: чакащи {waiting}.')
+                    continue
+                self.stdout.write(f'videos: обработени {process_queue()}, изтрити неизползвани {delete_unused()}.')
+                continue
             if task == 'polls':
                 if options['dry_run']:
                     self.stdout.write('polls: черновите се правят от четвъртък, публикуването е в понеделник.')
@@ -142,8 +153,8 @@ class Command(BaseCommand):
 
     def _quota_warning(self):
         self.stdout.write(self.style.WARNING(
-            'Дневният безплатен лимит на Workers AI е изчерпан. '
-            'Продължава при следващото пускане след 00:00 UTC.'
+            'Лимитът на ИИ доставчика е изчерпан. Опитва пак при следващите пускания '
+            '(безплатният лимит на Cloudflare се подновява в 00:00 UTC).'
         ))
 
     def _pending_count(self, task):

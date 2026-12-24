@@ -26,8 +26,10 @@ frontend `api_auth.ts` управлява refresh rotation.
 
 | Метод и път | Достъп | Бележка |
 | --- | --- | --- |
-| `GET /api/posts/` | public | Paginated публични публикации. |
-| `GET /api/posts/<id>/` | public според visibility | Detail. |
+| `GET /api/posts/` | public | Публични публикации с пълния им текст. |
+| `GET /api/posts/?view=cards` | public | Лекият списък за сайта: без текст, документи и видеа, само заглавната снимка, `photo_count` и `read_time`. |
+| `GET /api/posts/?search=…` | public | Търси в заглавието, текста и автора; работи и с `view=cards`. |
+| `GET /api/posts/<id>/` | public според visibility | Detail, с `videos` (само готовите). |
 | `POST/PATCH/DELETE /api/posts/...` | permission-based | ViewSet/admin role policy. |
 | `GET /api/posts/<post_pk>/comments/` | public | Списък с видими comments. |
 | `POST /api/posts/<post_pk>/comments/add/` | authenticated | Създава comment; reply може да генерира personal notification. |
@@ -123,3 +125,18 @@ providers; виж `SECURITY_AND_DATA.md`.
    user/staff facing.
 5. За destructive action използвай explicit POST/DELETE route, owner check,
    throttle при нужда и audit/notification effects.
+
+## Съобщения за грешки
+
+Всичко, което може да види човек, е на български и казва какво да се направи.
+
+- Текстовете на Django, REST Framework и JWT са в `locale/bg/LC_MESSAGES/django.po`
+  (раздел „Errors“). След промяна: `python manage.py compile_admin_translations`.
+- `blog/api_errors.py` оправя тези, които не могат да се преведат там
+  („твърде много опити“, липсващ запис).
+- Страниците 400, 403, 404 и 500 на самия сървър са в `templates/` и ползват
+  `error_page.html`, което работи и без база и статични файлове.
+- Сайтът добавя името на полето на български (`FIELD_LABELS` в `src/lib/api.tsx`), а
+  при липса на интернет — свой текст (`siteFetch` в `src/lib/api_auth.ts`).
+- `blog/test_error_messages.py` пада, ако нова версия на библиотека донесе текст без
+  превод.

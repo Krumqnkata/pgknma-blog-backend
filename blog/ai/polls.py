@@ -21,7 +21,7 @@ from blog import team_chat_bot
 from blog.models import PollDraft, PollOption, PollQuestion
 
 from . import config, prompts
-from .client import AIQuotaExceeded, AIUnavailable, run_chat
+from .client import AIQuotaExceeded, AIUnavailable, model_name, run_chat
 
 logger = logging.getLogger(__name__)
 
@@ -73,13 +73,13 @@ def _json_object(text):
     text = re.sub(r'^```(?:json)?\s*|\s*```$', '', text, flags=re.IGNORECASE)
     start, end = text.find('{'), text.rfind('}')
     if start == -1 or end <= start:
-        raise PollDraftParseError('Няма JSON в отговора.')
+        raise PollDraftParseError('ИИ върна отговор, който не може да се прочете.')
     try:
         data = json.loads(text[start:end + 1])
     except ValueError as exc:
-        raise PollDraftParseError('Невалиден JSON.') from exc
+        raise PollDraftParseError('ИИ върна отговор, който не може да се прочете.') from exc
     if not isinstance(data, dict):
-        raise PollDraftParseError('Отговорът не е JSON обект.')
+        raise PollDraftParseError('ИИ върна отговор, който не може да се прочете.')
     return data
 
 
@@ -103,15 +103,15 @@ def parse_poll_draft(text):
     if isinstance(raw_options, list) and len(raw_options) == 4:
         raw_options = dict(zip(KEYS, raw_options))
     if not isinstance(raw_options, dict):
-        raise PollDraftParseError('Липсват отговорите.')
+        raise PollDraftParseError('ИИ не даде отговори на въпроса.')
     options = [_text(raw_options.get(key), MAX_OPTION_CHARS) for key in KEYS]
     correct = _key(data.get('correct'))
     if not title or not question:
-        raise PollDraftParseError('Липсва заглавие или въпрос.')
+        raise PollDraftParseError('ИИ не даде заглавие или въпрос.')
     if not all(options) or len({option.lower() for option in options}) != 4:
-        raise PollDraftParseError('Отговорите трябва да са 4 различни.')
+        raise PollDraftParseError('ИИ не даде 4 различни отговора.')
     if not correct:
-        raise PollDraftParseError('Липсва верният отговор.')
+        raise PollDraftParseError('ИИ не посочи верния отговор.')
     return {
         'title': title,
         'question': question,
@@ -125,7 +125,7 @@ def parse_verification(text):
     data = _json_object(text)
     answer = _key(data.get('answer'))
     if not answer:
-        raise PollDraftParseError('Проверката не посочи отговор.')
+        raise PollDraftParseError('Втората проверка на ИИ не посочи верен отговор.')
     return answer
 
 
@@ -207,7 +207,7 @@ def generate_draft(monday, *, topic, model):
             week_start=monday,
             status=PollDraft.Status.FAILED,
             verification_note=str(exc)[:255],
-            ai_model=model,
+            ai_model=model_name(model)[:120],
         )
 
     # Models put the right answer first far too often: shuffle the options.
@@ -224,7 +224,7 @@ def generate_draft(monday, *, topic, model):
         option_d=options[3],
         correct_key=KEYS[options.index(correct_text)],
         explanation=parsed['explanation'],
-        ai_model=result.model,
+        ai_model=model_name(result.model)[:120],
     )
     return verify_draft(draft, model)
 

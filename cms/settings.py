@@ -140,7 +140,7 @@ TURNSTILE_VERIFY_URL = (
 CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "").strip()
 CF_API_TOKEN = os.getenv("CF_API_TOKEN", "").strip()
 AI_API_BASE_URL = "https://api.cloudflare.com/client/v4"
-# The models themselves are chosen in the admin (SiteSettings.ai_model_*).
+# Providers and models are managed in the admin (AIProvider, AIModel, SiteSettings).
 AI_REQUEST_TIMEOUT_SECONDS = env_int("AI_REQUEST_TIMEOUT_SECONDS", 60)
 # Texts that exist only in the frontend (FAQ, rules, contacts, team…) reach the
 # assistant through site-knowledge.json, produced by `npm run build`. Point
@@ -149,15 +149,10 @@ AI_REQUEST_TIMEOUT_SECONDS = env_int("AI_REQUEST_TIMEOUT_SECONDS", 60)
 AI_SITE_KNOWLEDGE_PATH = os.getenv("AI_SITE_KNOWLEDGE_PATH", "").strip()
 AI_SITE_KNOWLEDGE_URL = os.getenv("AI_SITE_KNOWLEDGE_URL", "").strip()
 AI_BATCH_SIZE = env_int("AI_BATCH_SIZE", 20)
-# Site-wide cap on assistant questions per UTC day, so visitors cannot use up
-# the free 10 000 neurons that summaries and moderation also need.
-AI_ASSISTANT_DAILY_LIMIT = env_int("AI_ASSISTANT_DAILY_LIMIT", 120)
 if AI_REQUEST_TIMEOUT_SECONDS < 5:
     raise ImproperlyConfigured("AI_REQUEST_TIMEOUT_SECONDS must be at least 5.")
 if AI_BATCH_SIZE < 1:
     raise ImproperlyConfigured("AI_BATCH_SIZE must be at least 1.")
-if AI_ASSISTANT_DAILY_LIMIT < 0:
-    raise ImproperlyConfigured("AI_ASSISTANT_DAILY_LIMIT cannot be negative.")
 
 # Transactional email is sent through Resend's HTTPS API via django-anymail.
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
@@ -429,6 +424,7 @@ REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': (
         'rest_framework.renderers.JSONRenderer',
     ),
+    'EXCEPTION_HANDLER': 'blog.api_errors.exception_handler',
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'DEFAULT_THROTTLE_CLASSES': (
         'blog.throttling.TrustedProxyAnonRateThrottle',
@@ -500,6 +496,10 @@ MEDIA_ROOT = BASE_DIR / 'files'
 # Team-chat uploads are intentionally outside MEDIA_ROOT. They are returned
 # only by permission-aware Django admin endpoints, never by Apache /files/.
 TEAM_CHAT_PROTECTED_ROOT = BASE_DIR / 'protected_team_chat'
+# Uploaded video originals, until the server has made the copy for the site.
+VIDEO_UPLOAD_ROOT = BASE_DIR / 'protected_video_uploads'
+# Empty: the ffmpeg that comes with the imageio-ffmpeg package.
+FFMPEG_PATH = os.getenv('FFMPEG_PATH', '').strip()
 
 JWT_SIGNING_KEY = os.getenv("JWT_SIGNING_KEY", "").strip()
 if not JWT_SIGNING_KEY:
@@ -673,6 +673,6 @@ UNFOLD = {
     "STYLES": [
         lambda request: static("admin/css/team_chat_floating.css"),
         # ?v= forces browsers to fetch a new copy after a deploy (no hashed static files).
-        lambda request: static("admin/css/admin_ux.css") + "?v=20261115l",
+        lambda request: static("admin/css/admin_ux.css") + "?v=20261224a",
 ],
 }

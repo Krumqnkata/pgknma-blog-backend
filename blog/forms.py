@@ -25,6 +25,7 @@ from .models import (
     UserDigitalReward,
     calculate_file_sha256,
 )
+from .admin_videos import PostVideosField, setup_field as setup_video_field, validate_field as validate_video_field
 from .gamification.services import MAX_SELECTED_USER_TITLES
 
 
@@ -526,6 +527,9 @@ class PostAdminForm(forms.ModelForm):
         widget=forms.CheckboxSelectMultiple,
         label="Съществуващи документи"
     )
+    post_videos = PostVideosField(required=False, label="Видеа")
+    # Set by PostsAdmin.get_form.
+    request_user = None
 
     class Meta:
         model = Posts
@@ -549,6 +553,11 @@ class PostAdminForm(forms.ModelForm):
                 cleaned['categories'] = list(categories) + [general]
 
         return cleaned
+
+    def clean_post_videos(self):
+        return validate_video_field(
+            self.cleaned_data['post_videos'], post=self.instance, user=self.request_user,
+        )
 
     def clean_gallery_images(self):
         images = self.cleaned_data.get('gallery_images') or []
@@ -616,6 +625,8 @@ class PostAdminForm(forms.ModelForm):
         self.fields['gallery_images'].widget.attrs['data-max-file-size'] = str(
             image_limit
         )
+        if 'post_videos' in self.fields:
+            setup_video_field(self, self.request_user)
         if self.instance and self.instance.pk:
             # Populate delete_documents for existing documents
             existing_documents = self.instance.documents.all()

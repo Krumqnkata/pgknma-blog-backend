@@ -5,6 +5,7 @@ db.sqlite3*.bak
 db.team-chat-local.sqlite3
 db.before-team-chat-*.sqlite3
 protected_team_chat/
+protected_video_uploads/
 __pycache__/
 *.py[cod]
 .env

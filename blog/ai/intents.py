@@ -146,7 +146,7 @@ def about_site(ctx):
 
 # ---------------------------------------------------------------- timetable
 
-def _schedule_class(ctx):
+def schedule_class(ctx):
     found = find_class(ctx.question)
     if found:
         return found
@@ -164,6 +164,11 @@ def _school_day(day):
     return day, False
 
 
+def lesson_subject(entry, field_name):
+    """The subject, or '' for an empty cell or the „-“ some timetables have there."""
+    return (getattr(entry, field_name) or '').strip(' -–—')
+
+
 def schedule(ctx):
     class_in_question = find_class(ctx.question)
     day = find_day(ctx.question, ctx.today)
@@ -175,7 +180,7 @@ def schedule(ctx):
         or (ctx.has_word('имаме') and day is not None)
     )
     # A short follow-up like „а в четвъртък?“ after a timetable question.
-    if not asks and day is not None and len(ctx.words) <= 4 and _schedule_class(ctx):
+    if not asks and day is not None and len(ctx.words) <= 4 and schedule_class(ctx):
         asks = True
     if not asks:
         return None
@@ -183,7 +188,7 @@ def schedule(ctx):
     sources = [_source('Програма', '/program')]
     if ctx.site_settings is not None and not ctx.site_settings.enable_program_page:
         return RuleAnswer('Страницата „Програма“ в момента е изключена, затова не мога да покажа разписанието.', 'schedule')
-    class_name = _schedule_class(ctx)
+    class_name = schedule_class(ctx)
     if not class_name:
         return RuleAnswer('За кой клас? Напишете например „програма 11б в сряда“.', 'schedule', sources)
     entries = list(ScheduleEntry.objects.filter(class_name__iexact=class_name).order_by('lesson_number'))
@@ -198,14 +203,14 @@ def schedule(ctx):
 
     if lesson is not None:
         entry = next((item for item in entries if item.lesson_number == lesson), None)
-        subject = (getattr(entry, field_name) or '').strip() if entry else ''
+        subject = lesson_subject(entry, field_name) if entry else ''
         if not subject:
             return RuleAnswer(f'{prefix}{class_name} няма {lesson}. час в {day_name}.', 'schedule', sources)
         return RuleAnswer(f'{prefix}{class_name}, {day_name} ({_date(school_day)}), {lesson}. час: {subject}.', 'schedule', sources)
 
     lines = [
-        f'{entry.lesson_number}. час — {getattr(entry, field_name).strip()}'
-        for entry in entries if (getattr(entry, field_name) or '').strip()
+        f'{entry.lesson_number}. час — {lesson_subject(entry, field_name)}'
+        for entry in entries if lesson_subject(entry, field_name)
     ]
     if not lines:
         return RuleAnswer(f'{prefix}{class_name} няма часове в {day_name}.', 'schedule', sources)
@@ -445,11 +450,7 @@ def games(ctx):
     return RuleAnswer('\n'.join(lines), 'games', [_source('Игри', '/games')])
 
 
-def gamification_rules(ctx):
-    if not ctx.has('точк') or not ctx.has('печел', 'получ', 'взим', 'взем', 'дава', 'трупа', 'събира'):
-        return None
-    if is_personal(ctx.question) and not ctx.has('печел', 'получ', 'трупа', 'събира'):
-        return None
+def gamification_rules_text():
     from blog.gamification.catalog import public_point_rules
 
     lines = ['Точки се печелят за:']
@@ -459,11 +460,21 @@ def gamification_rules(ctx):
         limit = f' (до {rule["daily_limit"]} пъти на ден)' if rule['daily_limit'] else ''
         lines.append(f'• {rule["title"]} — {rule["points"]} т.{limit}')
     lines.append('С точките се вдига нивото и се отключват значки и награди.')
-    return RuleAnswer('\n'.join(lines), 'gamification_rules', [_source('Мисии и награди', '/gamification')])
+    return '\n'.join(lines)
+
+
+def gamification_rules(ctx):
+    if not ctx.has('точк') or not ctx.has('печел', 'получ', 'взим', 'взем', 'дава', 'трупа', 'събира'):
+        return None
+    if is_personal(ctx.question) and not ctx.has('печел', 'получ', 'трупа', 'събира'):
+        return None
+    return RuleAnswer(gamification_rules_text(), 'gamification_rules', [_source('Мисии и награди', '/gamification')])
 
 
 def leaderboard(ctx):
-    if not (ctx.has('класац') or (ctx.has('първ', 'топ', 'водещ') and ctx.has('точк', 'потребител'))):
+    # Not has(): the short stem of „в клас“ would match too.
+    asks_ranking = any(word.startswith('класац') for word in ctx.words)
+    if not (asks_ranking or (ctx.has('първ', 'топ', 'водещ') and ctx.has('точк', 'потребител'))):
         return None
     rows = list(
         UserProfile.objects.filter(leaderboard_opt_in=True, gamification_points__gt=0)
@@ -550,3 +561,19 @@ def match_builtin(ctx):
         if answer is not None:
             return answer
     return None
+
+
+# Answers that carry facts for the AI. The rest are small talk or ask the visitor to log in.
+_NO_FACTS = {'greeting', 'thanks', 'help'}
+
+
+def match_all_builtin(ctx, limit=3):
+    """Every rule that matches: one question can ask about two things."""
+    answers = []
+    for rule in BUILTIN_RULES:
+        answer = rule(ctx)
+        if answer is not None and answer.key not in _NO_FACTS:
+            answers.append(answer)
+        if len(answers) == limit:
+            break
+    return answers

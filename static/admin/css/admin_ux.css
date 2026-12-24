@@ -154,6 +154,46 @@ a.ux-row:focus-visible,
     background: var(--ux-info);
 }
 
+/* „Състояние на системата“: the whole width, its groups in columns. */
+.ux-panel-wide {
+    grid-column: 1 / -1;
+}
+
+.ux-status-headline {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0 0 1rem;
+    font-weight: 600;
+    color: var(--ux-text);
+}
+
+.ux-status-groups {
+    columns: 17rem 3;
+    column-gap: 2rem;
+}
+
+.ux-status-groups section {
+    break-inside: avoid;
+    padding-bottom: 1.25rem;
+}
+
+.ux-status-groups h4 {
+    margin: 0 0 0.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--ux-muted);
+}
+
+.ux-status-groups .ux-row {
+    align-items: flex-start;
+    min-height: 0;
+}
+
+.ux-status-groups .ux-row .ux-dot {
+    margin-top: 0.3rem;
+}
+
 .ux-dot-ok { background: var(--ux-ok); }
 .ux-dot-warn { background: var(--ux-warn); }
 
@@ -938,4 +978,133 @@ html.dark .ux-file-button {
     opacity: 0;
     overflow: hidden;
     pointer-events: none;
+}
+
+/* ---------- Videos in the post form ---------- */
+
+.ux-videos {
+    max-width: 48rem;
+}
+
+.ux-videos-list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ux-videos-item {
+    display: grid;
+    grid-template-columns: 8rem minmax(0, 1fr) auto;
+    gap: 0.75rem 1rem;
+    align-items: start;
+    padding: 0.75rem;
+    border: 1px solid var(--ux-border);
+    border-radius: 8px;
+    background: var(--ux-surface);
+}
+
+.ux-videos-poster {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--ux-hover);
+    color: var(--ux-muted);
+}
+
+.ux-videos-poster img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.ux-videos-body {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    color: var(--ux-text);
+}
+
+.ux-videos-body strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.ux-videos-body small {
+    color: var(--ux-muted);
+}
+
+.ux-videos-body small.ux-videos-failed,
+.ux-videos-message {
+    color: #dc2626;
+}
+
+html.dark .ux-videos-body small.ux-videos-failed,
+html.dark .ux-videos-message {
+    color: #f87171;
+}
+
+.ux-videos-body progress {
+    width: 100%;
+    height: 0.5rem;
+    accent-color: var(--ux-accent);
+}
+
+.ux-videos-title {
+    width: 100%;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--ux-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ux-text);
+}
+
+.ux-videos-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-end;
+}
+
+.ux-videos-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin-top: 0.75rem;
+    padding: 1rem;
+    border: 1px dashed var(--ux-info);
+    border-radius: 8px;
+    color: var(--ux-muted);
+}
+
+.ux-videos-add[hidden] {
+    display: none;
+}
+
+.ux-videos-add .ux-file-button {
+    color: var(--ux-text);
+}
+
+.ux-videos-over {
+    border-color: var(--ux-accent);
+    background: var(--ux-accent-soft);
+}
+
+.ux-videos-message {
+    margin: 0.5rem 0 0;
+    font-weight: 600;
+}
+
+@media (max-width: 640px) {
+    .ux-videos-item {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ux-videos-buttons {
+        justify-content: flex-start;
+    }
 }

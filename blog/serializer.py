@@ -144,7 +144,7 @@ class ProfileAvatarUpdateSerializer(serializers.Serializer):
         supplied = [key for key in ('avatar', 'preset_id') if key in attrs]
         if len(supplied) != 1:
             raise serializers.ValidationError(
-                'Изпратете точно една снимка или един готов аватар.'
+                'Изберете или своя снимка, или един от готовите аватари.'
             )
         return attrs
 
@@ -246,6 +246,7 @@ class PostSerializer(serializers.ModelSerializer):
     images = serializers.SerializerMethodField()
     gallery = PostImageSerializer(source='images', many=True, read_only=True)
     documents = serializers.SerializerMethodField()
+    videos = serializers.SerializerMethodField()
     banner = serializers.SerializerMethodField()
     views_this_month = serializers.SerializerMethodField()
     ai_summary = serializers.SerializerMethodField()
@@ -272,9 +273,25 @@ class PostSerializer(serializers.ModelSerializer):
             'images',
             'gallery',
             'documents',
+            'videos',
             'views_this_month',
             'ai_summary',
         )
+
+    def get_videos(self, obj) -> list[dict]:
+        """Only videos that are ready to play."""
+        return [
+            {
+                'id': video.pk,
+                'title': video.title,
+                'video_url': video.video.url,
+                'poster_url': video.poster.url if video.poster else None,
+                'duration': video.duration,
+                'width': video.width,
+                'height': video.height,
+            }
+            for video in obj.videos.all() if video.status == video.Status.READY and video.video
+        ]
 
     def get_ai_summary(self, obj) -> str:
         # The context dict is shared by every item of a list, so the switch is
@@ -293,7 +310,8 @@ class PostSerializer(serializers.ModelSerializer):
         return None
 
     def get_category_name(self, obj):
-        first = obj.categories.first()
+        # .all() reads the prefetched rows; .first() would ask the database again for every post.
+        first = min(obj.categories.all(), key=lambda category: category.pk, default=None)
         return first.full_name if first else None
 
     def get_categories(self, obj):
@@ -325,6 +343,59 @@ class PostSerializer(serializers.ModelSerializer):
 
     def get_views_this_month(self, obj) -> int:
         return int(getattr(obj, 'views_this_month', 0) or 0)
+
+
+class PostCardSerializer(PostSerializer):
+    """One post in a list: what a card, an album cover or a „next article“ link needs.
+
+    The text, the documents and the whole gallery come only with the post itself,
+    so the list stays small.
+    """
+
+    gallery = serializers.SerializerMethodField()
+    photo_count = serializers.SerializerMethodField()
+    read_time = serializers.SerializerMethodField()
+
+    class Meta(PostSerializer.Meta):
+        fields = (
+            'id',
+            'category_name',
+            'categories',
+            'author',
+            'author_username',
+            'author_site_role',
+            'title',
+            'banner',
+            'hook',
+            'created_at',
+            'published_at',
+            'published',
+            'allowed',
+            'gallery',
+            'photo_count',
+            'read_time',
+            'views_this_month',
+        )
+
+    def _photos(self, obj):
+        return [image for image in obj.images.all() if image.image]
+
+    def get_gallery(self, obj) -> list[dict]:
+        """Only the cover photo: the featured one, else the first."""
+        photos = self._photos(obj)
+        if not photos:
+            return []
+        cover = min(photos, key=lambda image: (not image.is_featured, image.position, image.pk))
+        return [PostImageSerializer(cover).data]
+
+    def get_photo_count(self, obj) -> int:
+        return len(self._photos(obj))
+
+    def get_read_time(self, obj) -> int:
+        """Minutes to read at 200 words per minute."""
+        words = len(f'{obj.content} {obj.hook}'.split())
+        return max(1, -(-words // 200))
+
 
 class RegisterSerializer(serializers.ModelSerializer):
     username = serializers.CharField(
@@ -385,7 +456,7 @@ class RegisterSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         # 1. Проверка на паролите
         if attrs['password'] != attrs['password2']:
-            raise serializers.ValidationError({"password": "Паролите не съвпадат."})
+            raise serializers.ValidationError({"password": "Двете пароли не съвпадат. Напишете ги еднакво."})
 
         candidate = User(
             username=attrs['username'],
@@ -408,7 +479,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
         if not secret_key:
             raise serializers.ValidationError({
-                "captcha": "Защитата срещу ботове не е конфигурирана."
+                "captcha": "Регистрацията временно не е достъпна. Опитайте по-късно."
             })
 
         # 3. Валидация през API-то на Cloudflare
@@ -430,10 +501,10 @@ class RegisterSerializer(serializers.ModelSerializer):
             result = verify_response.json()
 
             if not result.get('success'):
-                raise serializers.ValidationError({"captcha": "Неуспешна проверка за ботове. Опитайте пак."})
+                raise serializers.ValidationError({"captcha": "Проверката, че не сте робот, не успя. Опитайте пак."})
 
         except (requests.exceptions.RequestException, ValueError):
-            raise serializers.ValidationError({"captcha": "Грешка при връзка със защитната система."})
+            raise serializers.ValidationError({"captcha": "Проверката, че не сте робот, не отговаря. Опитайте пак след малко."})
 
         # Премахваме помощните полета
         attrs.pop('password2')
@@ -506,7 +577,7 @@ class PasswordChangeSerializer(serializers.Serializer):
 
     def validate(self, data):
         if data['new_password'] != data['new_password_confirm']:
-            raise serializers.ValidationError({"new_password": "Новата парола и потвърждението не съвпадат."})
+            raise serializers.ValidationError({"new_password": "Двете нови пароли не съвпадат. Напишете ги еднакво."})
         return data
 
 
@@ -588,7 +659,7 @@ class CommentSerializer(serializers.ModelSerializer):
         post = self.context.get('post')
         if post and parent and parent.post_id != post.pk:
             raise serializers.ValidationError(
-                "Родителският коментар не принадлежи към тази публикация."
+                "Коментарът, на който отговаряте, е от друга публикация."
             )
         return parent
 
@@ -641,7 +712,7 @@ class PollAnswerSerializer(serializers.ModelSerializer):
             and selected_option.question_id != question.pk
         ):
             raise serializers.ValidationError({
-                'selected_option': "Избраната опция не принадлежи към въпроса."
+                'selected_option': "Този отговор вече не е в анкетата. Презаредете страницата и опитайте пак."
             })
         return attrs
 
@@ -799,9 +870,9 @@ class PageViewCreateSerializer(serializers.ModelSerializer):
     def validate_path(self, value):
         path = value.strip()
         if not path.startswith('/') or path.startswith('//'):
-            raise serializers.ValidationError('Невалиден път на страница.')
+            raise serializers.ValidationError('Адресът на страницата не е правилен.')
         if '?' in path or '#' in path:
-            raise serializers.ValidationError('Изпратете път без query параметри и fragment.')
+            raise serializers.ValidationError('Адресът на страницата трябва да е без „?“ и „#“.')
         return path
 
 
@@ -858,7 +929,7 @@ class GamificationActivitySerializer(serializers.Serializer):
         if attrs['action'] == 'post_read':
             if 'object_id' not in attrs:
                 raise serializers.ValidationError({
-                    'object_id': 'Липсва публикацията, която е прочетена.',
+                    'object_id': 'Не се разбра коя публикация е прочетена.',
                 })
             if attrs.get('engagement_seconds', 0) < 15:
                 raise serializers.ValidationError({
@@ -1004,7 +1075,7 @@ class BellSongSuggestionSerializer(serializers.ModelSerializer):
 
         if re.match(youtube_regex, value) or re.match(spotify_regex, value):
             return value
-        raise serializers.ValidationError("Невалиден YouTube или Spotify линк.")
+        raise serializers.ValidationError("Линкът трябва да е към песен в YouTube или Spotify.")
 
 
 class MemeOfWeekSerializer(serializers.ModelSerializer):
@@ -1254,7 +1325,7 @@ class MyTokenObtainPairView(TokenObtainPairView):
 
         if not captcha_token:
             return Response(
-                {"detail": "Моля, потвърдете, че не сте робот."}, 
+                {"detail": "Потвърдете, че не сте робот."}, 
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -1275,12 +1346,12 @@ class MyTokenObtainPairView(TokenObtainPairView):
             verify_res.raise_for_status()
             if not verify_res.json().get('success'):
                 return Response(
-                    {"detail": "Защитата засича автоматизирана дейност (Бот)."}, 
+                    {"detail": "Проверката, че не сте робот, не успя. Опитайте пак."}, 
                     status=status.HTTP_403_FORBIDDEN
                 )
         except (requests.exceptions.RequestException, ValueError):
             return Response(
-                {"detail": "Грешка при връзка със защитната система."}, 
+                {"detail": "Проверката, че не сте робот, не отговаря. Опитайте пак след малко."}, 
                 status=status.HTTP_503_SERVICE_UNAVAILABLE
             )
 

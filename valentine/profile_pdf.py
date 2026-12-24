@@ -91,8 +91,8 @@ def _find_font_pair():
         if regular.is_file():
             return regular, bold if bold.is_file() else regular
     raise ProfilePdfError(
-        "Не е намерен шрифт с кирилица. Инсталирай DejaVu Sans "
-        "(пакет fonts-dejavu-core)."
+        "На сървъра липсва шрифт с кирилица и PDF файлът не може да се направи. "
+        "Кажи на човека, който поддържа сайта (пакет fonts-dejavu-core)."
     )
 
 
@@ -102,7 +102,8 @@ def _register_fonts():
         from reportlab.pdfbase.ttfonts import TTFont
     except ImportError as exc:
         raise ProfilePdfError(
-            "Липсва библиотеката ReportLab. Инсталирай requirements.txt."
+            "На сървъра липсва програмата за PDF файлове. "
+            "Кажи на човека, който поддържа сайта (ReportLab от requirements.txt)."
         ) from exc
 
     regular_path, bold_path = _find_font_pair()

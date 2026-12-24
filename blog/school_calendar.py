@@ -379,13 +379,13 @@ def _json_object(text):
     text = re.sub(r'^```(?:json)?\s*|\s*```$', '', (text or '').strip(), flags=re.IGNORECASE)
     start, end = text.find('{'), text.rfind('}')
     if start == -1 or end <= start:
-        raise CalendarParseError('Няма JSON в отговора.')
+        raise CalendarParseError('ИИ върна отговор, който не може да се прочете.')
     try:
         data = json.loads(text[start:end + 1])
     except ValueError as exc:
-        raise CalendarParseError('Невалиден JSON.') from exc
+        raise CalendarParseError('ИИ върна отговор, който не може да се прочете.') from exc
     if not isinstance(data, dict) or not isinstance(data.get('items'), list):
-        raise CalendarParseError('Липсва списъкът с дати.')
+        raise CalendarParseError('В отговора на ИИ липсват датите.')
     return data['items']
 
 
@@ -425,7 +425,7 @@ def parse_items(text):
         except ValueError as exc:
             raise CalendarParseError(f'Невалидна дата в „{title or "?"}“.') from exc
         if kind not in KINDS or not title:
-            raise CalendarParseError('Липсва вид или заглавие на дата.')
+            raise CalendarParseError('В отговора на ИИ една от датите е без име или вид.')
         key = (kind, start, end, grades)
         if key in seen:
             continue
@@ -642,7 +642,7 @@ def import_calendar(block, *, url, items, model, site_settings, now=None, calend
         calendar_import.status = SchoolCalendarImport.Status.NEEDS_REVIEW if problems else SchoolCalendarImport.Status.PENDING
         calendar_import.verification_note = '\n'.join(problems) if problems else 'Всички дати са намерени в текста на МОН.'
         calendar_import.auto_publish_at = None if problems else now + timedelta(days=days)
-        calendar_import.ai_model = model
+        calendar_import.ai_model = model[:120]
         calendar_import.save()
         # A newer text for the same year replaces drafts nobody approved yet.
         _replace_older(calendar_import, (SchoolCalendarImport.Status.PENDING, SchoolCalendarImport.Status.NEEDS_REVIEW))
@@ -773,7 +773,7 @@ def read_calendar_text(block, site_settings):
 
 def run_school_calendar(site_settings, *, now=None, force=False, fetch=fetch_mon_page):
     """The `calendar` task of run_ai_tasks. Returns a short report."""
-    from blog.ai.client import credentials_configured
+    from blog.ai import config
 
     now = now or timezone.now()
     report = {'holidays': 0, 'observances': 0, 'imported': None, 'published': []}
@@ -784,7 +784,10 @@ def run_school_calendar(site_settings, *, now=None, force=False, fetch=fetch_mon
     if site_settings.ai_drafts_auto_publish:
         report['published'] = auto_publish_due(now)
 
-    mon_enabled = site_settings.enable_ai and site_settings.enable_ai_school_calendar and credentials_configured()
+    mon_enabled = (
+        site_settings.enable_ai and site_settings.enable_ai_school_calendar
+        and config.model_ready(config.public_model(site_settings))
+    )
     last = site_settings.school_calendar_checked_at
     if mon_enabled and (force or last is None or now - last >= MON_CHECK_INTERVAL):
         type(site_settings).objects.filter(pk=site_settings.pk).update(school_calendar_checked_at=now)
