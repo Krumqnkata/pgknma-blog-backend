@@ -26,7 +26,7 @@ AUTHOR_PERMISSIONS = (
     | _model_permissions("blog", ("category",), ("view",))
     | _model_permissions(
         "blog",
-        ("postimage", "postdocument"),
+        ("postimage", "postdocument", "postvideo"),
         ("view", "add", "change", "delete"),
     )
     | {"blog.view_only_posts"}
@@ -40,6 +40,7 @@ EDITOR_PERMISSIONS = (
             "category",
             "postimage",
             "postdocument",
+            "postvideo",
             "event",
             "scheduleentry",
             "notification",
@@ -134,6 +135,7 @@ VALENTINE_CODE_PERMISSIONS = (
 
 SITE_MANAGER_PERMISSIONS = (
     _model_permissions("blog", ("sitesettings",), ("view", "add", "change"))
+    | _model_permissions("blog", ("aiprovider", "aimodel"))
     | _model_permissions("blog", ("changelog", "headerlogo"))
     | _model_permissions(
         "blog",

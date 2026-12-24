@@ -166,20 +166,27 @@
         return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : "";
     };
 
+    // The browser's own text for a lost connection is in English („Failed to fetch“).
+    const request = (url, options) => fetch(url, options).catch(() => {
+        throw new Error("Няма връзка със сайта. Проверете интернета и опитайте пак.");
+    });
+
     const readJson = async (response) => {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) {
-            throw new Error(payload.detail || "Възникна неочаквана грешка.");
+            throw new Error(payload.detail || (response.status === 403
+                ? "Сесията изтече или нямате права. Презаредете страницата и влезте отново."
+                : "Сървърът не можа да изпълни това. Опитайте пак след малко."));
         }
         return payload;
     };
 
-    const getJson = async (url) => readJson(await fetch(url, {
+    const getJson = async (url) => readJson(await request(url, {
         credentials: "same-origin",
         headers: { "X-Requested-With": "XMLHttpRequest" },
     }));
 
-    const postJson = async (url, payload) => readJson(await fetch(url, {
+    const postJson = async (url, payload) => readJson(await request(url, {
         method: "POST",
         credentials: "same-origin",
         headers: {
@@ -190,7 +197,7 @@
         body: JSON.stringify(payload),
     }));
 
-    const postForm = async (url, formData) => readJson(await fetch(url, {
+    const postForm = async (url, formData) => readJson(await request(url, {
         method: "POST",
         credentials: "same-origin",
         headers: {

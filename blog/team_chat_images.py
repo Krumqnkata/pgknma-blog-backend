@@ -80,7 +80,7 @@ def _animated_webp(image):
         frames.append(converted)
         durations.append(_safe_duration(frame))
     if not frames:
-        raise TeamChatImageValidationError('Анимацията не съдържа валидни кадри.')
+        raise TeamChatImageValidationError('Анимацията е повредена. Изберете друга.')
 
     output = io.BytesIO()
     first, remaining = frames[0], frames[1:]
@@ -120,7 +120,7 @@ def normalize_team_chat_image(uploaded_file):
             width, height = image.size
             if width < 1 or height < 1 or width * height > MAX_IMAGE_PIXELS:
                 raise TeamChatImageValidationError(
-                    'Изображението е с прекалено големи размери.'
+                    'Снимката е твърде голяма. Намалете я и опитайте пак.'
                 )
             is_animated = bool(
                 getattr(image, 'is_animated', False)
@@ -138,7 +138,7 @@ def normalize_team_chat_image(uploaded_file):
         raise
     except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError):
         raise TeamChatImageValidationError(
-            'Файлът не е валидно или поддържано изображение.'
+            'Файлът не е снимка или е повреден. Изберете друг.'
         )
     finally:
         try:

@@ -45,7 +45,8 @@ settings.
 
 ### Content и community
 
-- `Category`, `Posts`, `PostImage`, `PostDocument`, `Comments`.
+- `Category`, `Posts`, `PostImage`, `PostDocument`, `PostVideo` (виж [VIDEOS.md](VIDEOS.md)), `Comments`.
+- `AIProvider`, `AIModel` (виж [AI.md](AI.md)).
 - `Event`, `ScheduleEntry`, `ScheduleImport`.
 - `PollQuestion`, `PollOption`, `PollAnswer`.
 - `BellSongSuggestion`, `MemeOfWeek`, `ContactSubmission`.
@@ -125,6 +126,7 @@ chat, но private discussion се проверява през service ACL.
 | Команда | Употреба |
 | --- | --- |
 | `dispatch_scheduled_notifications` | Due posts/events/polls/missions/changelog, push retry и expiry handling. |
+| `process_videos` | Обработва качените видеа; пуска се сама след качване. |
 | `cleanup_personal_data` | Retention cleanup; записва `PersonalDataCleanupRun`. |
 | `cleanup_blog_sessions` | Премахва стара session history. |
 | `repair_notification_sources` | Backfill/sync на notification source lifecycle. |

@@ -82,6 +82,7 @@ ADMIN_NAVIGATION = (
             _item("Учебна програма", "/admin/blog/scheduleentry/", "calendar_month", *_permissions("blog", "scheduleentry")),
             _item("Категории", "/admin/blog/category/", "label", *_permissions("blog", "category")),
             _item("Снимки към публикации", "/admin/blog/postimage/", "image", *_permissions("blog", "postimage")),
+            _item("Видеа към публикации", "/admin/blog/postvideo/", "movie", *_permissions("blog", "postvideo")),
             _item("Файлове към публикации", "/admin/blog/postdocument/", "book", *_permissions("blog", "postdocument")),
         ),
     },
@@ -111,6 +112,7 @@ ADMIN_NAVIGATION = (
         "items": (
             _item("Правила на ИИ асистента", "/admin/blog/assistantrule/", "smart_toy", *_permissions("blog", "assistantrule")),
             _item("Чернови на правила (ИИ)", "/admin/blog/assistantrule/?review_status__exact=pending", "auto_awesome", *_permissions("blog", "assistantrule"), badge="blog.admin_badges.rule_drafts_pending", badge_variant="warning"),
+            _item("ИИ доставчици и модели", "/admin/blog/aiprovider/", "hub", *_permissions("blog", "aiprovider")),
             _item("Въпроси без отговор", "/admin/blog/assistantunansweredquestion/", "contact_support", *_permissions("blog", "assistantunansweredquestion"), badge="blog.admin_badges.unanswered_questions", badge_variant="warning"),
         ),
     },

@@ -33,6 +33,7 @@ repository `../../Frontend/docs/`, защото frontend и backend се version
 | [GAMES.md](GAMES.md) | Шестте миниигри, пакетът за 400 дни, API, настройки и пускане. |
 | [NOTIFICATIONS_AND_PUSH.md](NOTIFICATIONS_AND_PUSH.md) | Канали, delivery lifecycle, preferences, push и scheduler. |
 | [AI.md](AI.md) | ИИ резюмета, помощ при модерацията и ИИ асистент (правила, индекс на знанията, разговори) през Cloudflare Workers AI; копчета, модели, лимити и поверителност. |
+| [VIDEOS.md](VIDEOS.md) | Видеа в публикациите: качване на части, лека версия, ограничения и проблеми. |
 | [TEAM_CHAT.md](TEAM_CHAT.md) | Staff chat, discussions, attachments, sharing и access control. |
 | [CONFIGURATION.md](CONFIGURATION.md) | Всички групи environment настройки, критични production стойности и безопасен upgrade процес. |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Диагностика на routing, WAF, Push, timers, uploads, migrations и cache проблеми. |

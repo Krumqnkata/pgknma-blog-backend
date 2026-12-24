@@ -70,7 +70,7 @@ def _daily_counter_key():
     return f'ai:assistant:questions:{timezone.now().strftime("%Y-%m-%d")}'
 
 
-def reserve_daily_question():
+def reserve_daily_question(limit):
     """Count one AI answer for today (UTC). False when the site-wide cap is reached.
 
     Rule answers do not count: they cost nothing.
@@ -82,7 +82,11 @@ def reserve_daily_question():
     except ValueError:
         cache.set(key, 1, timeout=60 * 60 * 48)
         count = 1
-    return count <= settings.AI_ASSISTANT_DAILY_LIMIT
+    return count <= limit
+
+
+def answers_today():
+    return cache.get(_daily_counter_key()) or 0
 
 
 def release_daily_question():
@@ -140,7 +144,7 @@ class AIAssistantView(APIView):
                 return _error('Потвърдете, че не сте робот.', 'turnstile_required', status.HTTP_400_BAD_REQUEST)
             if not verify_turnstile(token, get_client_ip(request)):
                 return _error(
-                    'Проверката за робот не успя. Опитайте отново.',
+                    'Проверката, че не сте робот, не успя. Опитайте пак.',
                     'turnstile_failed',
                     status.HTTP_400_BAD_REQUEST,
                 )
@@ -161,7 +165,7 @@ class AIAssistantView(APIView):
             user=user,
             history=history,
             site_settings=site_settings,
-            reserve_ai=reserve_daily_question,
+            reserve_ai=lambda: reserve_daily_question(site_settings.ai_assistant_daily_limit),
             release_ai=release_daily_question,
         )
 

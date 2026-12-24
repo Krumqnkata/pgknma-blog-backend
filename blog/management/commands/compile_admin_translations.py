@@ -1,8 +1,7 @@
 """Compile locale/bg/LC_MESSAGES/django.po without GNU gettext.
 
 The server and Windows machines often have no `msgfmt`, so this small
-compiler writes the .mo file in pure Python. Only simple (non-plural)
-entries are supported, which is all the admin translation file uses.
+compiler writes the .mo file in pure Python.
 """
 
 import ast
@@ -14,7 +13,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 
 def parse_po(text):
-    """Return {msgid: msgstr}. Plural entries are not supported."""
+    """Return {msgid: msgstr}. Plural forms are joined with NUL, as in a .mo file."""
     messages = {}
     msgid = msgstr = None
     target = None
@@ -27,9 +26,12 @@ def parse_po(text):
         line = raw_line.strip()
         if not line or line.startswith('#'):
             continue
-        if line.startswith('msgid_plural') or line.startswith('msgstr['):
-            raise CommandError('Plural entries are not supported in this file.')
-        if line.startswith('msgid '):
+        if line.startswith('msgid_plural '):
+            msgid, target = msgid + '\0' + ast.literal_eval(line[13:]), 'id'
+        elif line.startswith('msgstr['):
+            value = ast.literal_eval(line.split(']', 1)[1].strip())
+            msgstr, target = value if msgstr is None else msgstr + '\0' + value, 'str'
+        elif line.startswith('msgid '):
             flush()
             msgid, msgstr, target = ast.literal_eval(line[6:]), None, 'id'
         elif line.startswith('msgstr '):

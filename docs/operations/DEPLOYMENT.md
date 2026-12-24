@@ -130,8 +130,9 @@ CACHE_LOCATION=pgknma-single-worker-cache
    workers и background задачи, които могат да пишат в базата; не оставяй
    активни admin/API записи по време на backup и `migrate`;
 2. запиши текущия Git commit: `git rev-parse HEAD`;
-3. направи проверен backup на базата, директорията `files/` и защитената
-   директория `protected_team_chat/`;
+3. направи проверен backup на базата, директорията `files/` и защитените
+   директории `protected_team_chat/` и `protected_video_uploads/` (втората се
+   появява при първото качено видео);
 4. запази копие на текущия `.env`, достъпно само за администратора;
 5. определи предишния работещ commit и командата за рестарт.
 
@@ -185,7 +186,8 @@ sudo install -d -o www-data -g www-data -m 700 \
     /var/www/blog/cms/cms/protected_team_chat
 ```
 
-Не добавяй Apache `Alias` или `ProxyPass` към тази директория. Файловете се
+Не добавяй Apache `Alias` или `ProxyPass` към тази директория, нито към
+`protected_video_uploads/`. Файловете се
 сервират единствено през защитените `/admin/team-chat/attachments/.../`
 маршрути след проверка на staff и object-level правата.
 

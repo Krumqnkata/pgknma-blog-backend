@@ -80,22 +80,30 @@
         </div>
         {% endif %}
 
-        {% if system_rows %}
-        <div class="ux-panel">
+        {% if system_groups %}
+        <div class="ux-panel ux-panel-wide">
             <h3 class="ux-panel-title"><span class="material-symbols-outlined" aria-hidden="true">monitor_heart</span>{% trans "Състояние на системата" %}</h3>
-            <ul class="ux-list">
-                {% for row in system_rows %}
-                <li>
-                    <div class="ux-row">
-                        <span class="ux-dot ux-dot-{{ row.tone }}" aria-hidden="true"></span>
-                        <span class="ux-row-text">
-                            <small>{{ row.label }}</small>
-                            <strong>{{ row.text }}</strong>
-                        </span>
-                    </div>
-                </li>
+            <p class="ux-status-headline"><span class="ux-dot ux-dot-{{ system_headline.tone }}" aria-hidden="true"></span>{{ system_headline.text }}</p>
+            <div class="ux-status-groups">
+                {% for group in system_groups %}
+                <section>
+                    <h4>{{ group.title }}</h4>
+                    <ul class="ux-list">
+                        {% for row in group.rows %}
+                        <li>
+                            <div class="ux-row">
+                                <span class="ux-dot ux-dot-{{ row.tone }}" aria-hidden="true"></span>
+                                <span class="ux-row-text">
+                                    <small>{{ row.label }}</small>
+                                    <strong>{{ row.text }}</strong>
+                                </span>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </section>
                 {% endfor %}
-            </ul>
+            </div>
         </div>
         {% endif %}
     </div>

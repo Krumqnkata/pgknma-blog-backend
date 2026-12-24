@@ -1,0 +1,8 @@
+{% extends "error_page.html" %}
+{% block title %}Нямате достъп{% endblock %}
+{% block heading %}Нямате достъп до тази страница{% endblock %}
+{% block message %}
+<p>{% if request.user.is_authenticated %}Влезли сте като {{ request.user.username }}, но този профил няма нужните права. Ако ви трябват, поискайте ги от човека, който управлява сайта.{% else %}Влезте в профила си и опитайте пак.{% endif %}</p>
+{% if exception and exception != "403 Forbidden" %}<p>{{ exception }}</p>{% endif %}
+{% endblock %}
+{% block code %}Грешка 403{% endblock %}

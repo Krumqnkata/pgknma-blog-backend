@@ -2,7 +2,7 @@
 light stemming and spotting days, classes and lesson numbers."""
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.utils import timezone
 
@@ -137,6 +137,39 @@ def find_day(text, today=None):
                 delta = (weekday - today.weekday()) % 7
                 return today + timedelta(days=delta)
     return None
+
+
+_MONTH_NAMES = (
+    'януари', 'февруари', 'март', 'април', 'май', 'юни',
+    'юли', 'август', 'септември', 'октомври', 'ноември', 'декември',
+)
+_WEEKDAY_AND_DATE = re.compile(
+    rf'\b({"|".join(WEEKDAY_NAMES)})(,?\s+(?:на\s+)?)(\d{{1,2}})'
+    rf'(?:\.(\d{{1,2}})(?:\.(\d{{4}}))?|\s+({"|".join(_MONTH_NAMES)})(?:\s+(\d{{4}}))?)',
+    re.IGNORECASE,
+)
+
+
+def fix_weekdays(text, today):
+    """Models copy dates correctly but sometimes add the wrong weekday, so it is computed here."""
+    def fix(match):
+        weekday, separator, day, month_number, year_a, month_name, year_b = match.groups()
+        month = int(month_number) if month_number else _MONTH_NAMES.index(month_name.lower()) + 1
+        years = [int(year_a or year_b)] if year_a or year_b else [today.year - 1, today.year, today.year + 1]
+        dates = []
+        for year in years:
+            try:
+                dates.append(date(year, month, int(day)))
+            except ValueError:
+                continue
+        if not dates:
+            return match.group(0)
+        right = WEEKDAY_NAMES[min(dates, key=lambda value: abs(value - today)).weekday()]
+        if weekday[0].isupper():
+            right = right.capitalize()
+        return right + match.group(0)[len(weekday):]
+
+    return _WEEKDAY_AND_DATE.sub(fix, text)
 
 
 def is_personal(question):

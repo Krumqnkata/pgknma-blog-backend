@@ -47,6 +47,8 @@ from .avatars import reset_profile_avatar
 from .gamification.services import award_badge, change_points, evaluate_badge_for_all_users
 from .games import admin as games_admin  # noqa: F401
 from . import admin_header_logos  # noqa: F401
+from .admin_ai import AIModelChoiceMixin
+from .admin_videos import PostVideoUploadMixin, save_field as save_video_field
 from .admin_roles import ADMIN_ROLE_BY_NAME
 from .notification_categories import GENERAL
 
@@ -1024,7 +1026,7 @@ class PostImageInline(StackedInline):
         )
 
 @admin.register(Posts)
-class PostsAdmin(GroupedFieldsetsMixin, ModelAdmin):
+class PostsAdmin(PostVideoUploadMixin, GroupedFieldsetsMixin, ModelAdmin):
     form = PostAdminForm
     # Tabs instead of one long page. The gallery list shows only with
     # „Снимки и файлове“ (admin_ux.js, see `classes` on PostImageInline).
@@ -1036,8 +1038,8 @@ class PostsAdmin(GroupedFieldsetsMixin, ModelAdmin):
         }),
         ('Снимки и файлове', {
             'classes': ('tab',),
-            'description': 'Банерът се показва най-горе. Снимките от галерията и документите са по избор.',
-            'fields': ('banner', 'gallery_images', 'gallery_documents', 'delete_documents'),
+            'description': 'Банерът се показва най-горе. Снимките от галерията, видеата и документите са по избор.',
+            'fields': ('banner', 'gallery_images', 'post_videos', 'gallery_documents', 'delete_documents'),
         }),
         ('Публикуване', {
             'classes': ('tab',),
@@ -1129,6 +1131,11 @@ class PostsAdmin(GroupedFieldsetsMixin, ModelAdmin):
     def categories_display(self, obj):
         return ', '.join(c.full_name for c in obj.categories.all()) or '—'
 
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        form = super().get_form(request, obj, change=change, **kwargs)
+        form.request_user = request.user
+        return form
+
     # V V V ДОБАВЯНЕ НА MARKDOWN ВИДЖЕТ V V V
     def formfield_for_dbfield(self, db_field, request, **kwargs):
         if db_field.name == "content":
@@ -1217,6 +1224,8 @@ class PostsAdmin(GroupedFieldsetsMixin, ModelAdmin):
         # Handle document deletion
         if documents_to_delete:
             PostDocument.objects.filter(pk__in=documents_to_delete, post=obj).delete()
+
+        save_video_field(form.cleaned_data.get('post_videos'), post=obj, user=request.user)
 
 
     # V V V КОРЕКЦИЯ НА GET_QUERYSET V V V
@@ -2780,7 +2789,7 @@ class ConsentRecordAdmin(ModelAdmin):
     network_asn_display.short_description = "ASN"
 
 @admin.register(SiteSettings)
-class SiteSettingsAdmin(ModelAdmin):
+class SiteSettingsAdmin(AIModelChoiceMixin, ModelAdmin):
     change_form_template = 'admin/site_settings_change_form.html'
     list_display = ('__str__', 'maintenance_mode', 'enable_bell_suggestions', 'enable_weekly_poll', 'enable_meme_of_the_week', 'enable_user_registration', 'auto_verify_on_email_failure', 'enable_program_page', 'enable_ai')
     readonly_fields = ('ai_connection_status', 'ai_knowledge_status', 'school_calendar_status')
@@ -2799,20 +2808,37 @@ class SiteSettingsAdmin(ModelAdmin):
         ('Изкуствен интелект (ИИ)', {
             'description': (
                 'Общото копче спира всички ИИ функции наведнъж. Отделните '
-                'копчета действат само когато общото е включено.'
+                'копчета действат само когато общото е включено. Доставчиците, ключовете и '
+                'моделите в менютата се добавят в „ИИ доставчици и модели“.'
             ),
             'fields': (
-                'ai_connection_status',
                 'enable_ai',
                 'enable_ai_summaries',
                 'enable_ai_moderation',
+                'ai_public_model',
+                'ai_student_model',
+                'ai_connection_status',
+            ),
+        }),
+        ('ИИ асистент', {
+            'fields': (
                 'enable_ai_assistant',
                 'ai_assistant_use_ai',
+                'ai_assistant_mode',
+                'ai_assistant_model',
+                'ai_assistant_instructions',
+                'ai_assistant_daily_limit',
                 'enable_ai_rule_drafts',
                 'ai_rule_drafts_per_day',
-                'ai_model_public',
-                'ai_model_student_text',
                 'ai_knowledge_status',
+            ),
+        }),
+        ('Видеа в публикациите', {
+            'fields': (
+                'video_max_mb',
+                'video_max_minutes',
+                'video_max_per_post',
+                'video_max_height',
             ),
         }),
         ('ИИ чернови за седмичната анкета', {
@@ -2897,17 +2923,6 @@ class SiteSettingsAdmin(ModelAdmin):
         return (
             f"{stats['total']} части ({stats['embedded']} със семантично търсене, "
             f"{stats['pages']} от страниците на фронтенда). Последна промяна: {updated}.{pages_note}"
-        )
-
-    @admin.display(description='Връзка с Cloudflare Workers AI')
-    def ai_connection_status(self, obj):
-        from .ai.client import credentials_configured
-
-        if credentials_configured():
-            return '✓ Ключовете са настроени на сървъра.'
-        return (
-            '✗ Липсват CF_ACCOUNT_ID и/или CF_API_TOKEN в .env на сървъра — '
-            'ИИ функциите няма да работят, дори копчетата да са включени.'
         )
 
     def get_urls(self):

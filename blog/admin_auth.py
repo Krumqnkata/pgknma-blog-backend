@@ -6,7 +6,7 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
-from django.http import HttpResponseBadRequest, HttpResponseRedirect
+from django.http import HttpResponseRedirect
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.views.decorators.http import require_GET
@@ -65,7 +65,8 @@ def admin_google_login_callback(request):
     request.session.modified = True
 
     if not code or not state or state != saved_state:
-        return HttpResponseBadRequest("Невалидна OAuth заявка. Моля, опитайте отново.")
+        messages.error(request, "Входът с Google прекъсна или страницата беше отворена твърде дълго. Опитайте пак.")
+        return redirect("admin:login")
 
     client_id = _get_client_id()
     client_secret = _get_client_secret()
@@ -90,18 +91,18 @@ def admin_google_login_callback(request):
         with urlopen(req, timeout=10) as resp:
             token_response = json.loads(resp.read().decode("utf-8"))
     except Exception:
-        messages.error(request, "Неуспешна връзка с Google. Опитайте отново.")
+        messages.error(request, "Няма връзка с Google. Опитайте пак след малко.")
         return redirect("admin:login")
 
     id_token = token_response.get("id_token")
     if not id_token:
-        messages.error(request, "Невалиден отговор от Google.")
+        messages.error(request, "Google не потвърди профила ви. Опитайте пак.")
         return redirect("admin:login")
 
     try:
         user, _ = verify_google_credential(id_token)
     except Exception:
-        messages.error(request, "Невалиден Google токен.")
+        messages.error(request, "Google не потвърди профила ви. Опитайте пак.")
         return redirect("admin:login")
 
     if not user.is_active or not user.is_staff:

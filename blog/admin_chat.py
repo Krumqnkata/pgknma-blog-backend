@@ -12,12 +12,12 @@ from django.db.models import Q
 from django.http import (
     FileResponse,
     Http404,
-    HttpResponseBadRequest,
     HttpResponseNotAllowed,
     HttpResponseRedirect,
     JsonResponse,
 )
 from django.utils.cache import patch_vary_headers
+from django.shortcuts import render
 from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils import timezone
@@ -80,11 +80,18 @@ def _require_staff(request):
         raise PermissionDenied
 
 
+def _refuse(request, reason):
+    return render(request, 'error_page.html', {
+        'heading': 'Това не може да се сподели',
+        'message': f'{reason} Върнете се назад и опитайте отново.',
+    }, status=400)
+
+
 def _json_payload(request):
     try:
         return json.loads(request.body.decode('utf-8') or '{}')
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise TeamChatValidationError('Невалидни данни в заявката.') from exc
+        raise TeamChatValidationError('Данните не стигнаха правилно. Презаредете страницата и опитайте пак.') from exc
 
 
 def _request_payload(request):
@@ -207,7 +214,7 @@ def team_chat_messages(request):
         try:
             boundary = max(1, int(before_id))
         except (TypeError, ValueError):
-            return _json_error('Невалиден before_id.', 400)
+            return _json_error('Съобщенията не могат да се заредят. Презаредете страницата и опитайте пак.', 400)
         rows = list(queryset.filter(pk__lt=boundary).order_by('-pk')[:MESSAGE_PAGE_SIZE])
         rows.reverse()
         if rows:
@@ -221,11 +228,11 @@ def team_chat_messages(request):
             try:
                 changes |= Q(pk__gt=max(0, int(after_id)))
             except (TypeError, ValueError):
-                return _json_error('Невалиден after_id.', 400)
+                return _json_error('Съобщенията не могат да се заредят. Презаредете страницата и опитайте пак.', 400)
         if updated_after:
             parsed = parse_datetime(updated_after)
             if parsed is None:
-                return _json_error('Невалиден updated_after.', 400)
+                return _json_error('Съобщенията не могат да се заредят. Презаредете страницата и опитайте пак.', 400)
             if timezone.is_naive(parsed):
                 parsed = timezone.make_aware(parsed)
             changes |= Q(updated_at__gt=parsed)
@@ -262,7 +269,7 @@ def team_chat_edit(request, pk):
             request=request,
         )
     except TeamChatMessage.DoesNotExist:
-        return _json_error('Съобщението не е намерено.', 404)
+        return _json_error('Съобщението вече го няма. Може да е изтрито.', 404)
     except TeamChatValidationError as exc:
         return _json_error(exc, 400)
     except TeamChatPermissionError as exc:
@@ -277,7 +284,7 @@ def team_chat_delete(request, pk):
         _message_for_request(request, pk)
         message = delete_message(message_id=pk, actor=request.user)
     except TeamChatMessage.DoesNotExist:
-        return _json_error('Съобщението не е намерено.', 404)
+        return _json_error('Съобщението вече го няма. Може да е изтрито.', 404)
     except TeamChatPermissionError as exc:
         return _json_error(exc, 403)
     return JsonResponse({'message': _serialize_one(message.pk, request)})
@@ -291,14 +298,14 @@ def team_chat_pin(request, pk):
         payload = _json_payload(request)
         pinned = payload.get('pinned')
         if not isinstance(pinned, bool):
-            raise TeamChatValidationError('Полето pinned трябва да е булева стойност.')
+            raise TeamChatValidationError('Съобщението не можа да се закачи. Презаредете страницата и опитайте пак.')
         message = set_message_pinned(
             message_id=pk,
             actor=request.user,
             pinned=pinned,
         )
     except TeamChatMessage.DoesNotExist:
-        return _json_error('Съобщението не е намерено.', 404)
+        return _json_error('Съобщението вече го няма. Може да е изтрито.', 404)
     except TeamChatValidationError as exc:
         return _json_error(exc, 400)
     except TeamChatPermissionError as exc:
@@ -326,7 +333,7 @@ def team_chat_reaction(request, pk):
             emoji=payload.get('emoji', ''),
         )
     except TeamChatMessage.DoesNotExist:
-        return _json_error('Съобщението не е намерено.', 404)
+        return _json_error('Съобщението вече го няма. Може да е изтрито.', 404)
     except TeamChatValidationError as exc:
         return _json_error(exc, 400)
     return JsonResponse({
@@ -405,7 +412,7 @@ def _source_from_token(request, token):
         return None
     objects = _objects_from_share_token(request, token)
     if len(objects) != 1:
-        raise TeamChatValidationError('Изберете точно един административен запис.')
+        raise TeamChatValidationError('Изберете точно един запис.')
     return objects[0]
 
 
@@ -415,7 +422,7 @@ def _origin_message_for_creation(value):
     try:
         message_id = int(value)
     except (TypeError, ValueError) as exc:
-        raise TeamChatValidationError('Невалидно начално съобщение.') from exc
+        raise TeamChatValidationError('Съобщението, от което започвате, вече го няма.') from exc
     try:
         return TeamChatMessage.objects.select_related('author').get(
             pk=message_id,
@@ -602,7 +609,7 @@ def team_chat_discussions_page(request):
                 'Дискусията може да започне от запис или съобщение, но не и от двете.'
             )
     except TeamChatValidationError as exc:
-        return HttpResponseBadRequest(str(exc))
+        return _refuse(request, str(exc))
     except TeamChatPermissionError as exc:
         raise PermissionDenied(str(exc)) from exc
 
@@ -903,7 +910,7 @@ def team_chat_discussion_messages(request, pk):
         try:
             boundary = max(1, int(before_id))
         except (TypeError, ValueError):
-            return _json_error('Невалиден before_id.', 400)
+            return _json_error('Съобщенията не могат да се заредят. Презаредете страницата и опитайте пак.', 400)
         rows = list(queryset.filter(pk__lt=boundary).order_by('-pk')[:MESSAGE_PAGE_SIZE])
         rows.reverse()
         if rows:
@@ -914,11 +921,11 @@ def team_chat_discussion_messages(request, pk):
             try:
                 changes |= Q(pk__gt=max(0, int(after_id)))
             except (TypeError, ValueError):
-                return _json_error('Невалиден after_id.', 400)
+                return _json_error('Съобщенията не могат да се заредят. Презаредете страницата и опитайте пак.', 400)
         if updated_after:
             parsed = parse_datetime(updated_after)
             if parsed is None:
-                return _json_error('Невалиден updated_after.', 400)
+                return _json_error('Съобщенията не могат да се заредят. Презаредете страницата и опитайте пак.', 400)
             if timezone.is_naive(parsed):
                 parsed = timezone.make_aware(parsed)
             changes |= Q(updated_at__gt=parsed)
@@ -976,7 +983,7 @@ def team_chat_discussion_resolve(request, pk):
         payload = _json_payload(request)
         resolved = payload.get('resolved')
         if not isinstance(resolved, bool):
-            raise TeamChatValidationError('Полето resolved трябва да е булева стойност.')
+            raise TeamChatValidationError('Дискусията не можа да се промени. Презаредете страницата и опитайте пак.')
         discussion = set_discussion_resolved(
             discussion=discussion,
             request=request,
@@ -1073,12 +1080,12 @@ def _objects_from_share_token(request, token):
         or not references
         or len(references) > MAX_SHARED_OBJECTS
     ):
-        raise TeamChatValidationError('Невалиден списък със записи.')
+        raise TeamChatValidationError('Записите за споделяне не могат да се прочетат. Изберете ги отново.')
 
     objects = []
     for reference in references:
         if not isinstance(reference, (list, tuple)) or len(reference) != 3:
-            raise TeamChatValidationError('Невалиден запис за споделяне.')
+            raise TeamChatValidationError('Един от записите не може да се сподели. Изберете ги отново.')
         obj = get_shareable_object(request, *reference)
         if obj is None:
             raise TeamChatPermissionError(
@@ -1092,11 +1099,11 @@ def team_chat_share(request):
     _require_staff(request)
     token = request.POST.get('items') if request.method == 'POST' else request.GET.get('items')
     if not token:
-        return HttpResponseBadRequest('Липсва списък със записи за споделяне.')
+        return _refuse(request, 'Първо изберете какво да споделите.')
     try:
         objects = _objects_from_share_token(request, token)
     except TeamChatValidationError as exc:
-        return HttpResponseBadRequest(str(exc))
+        return _refuse(request, str(exc))
     except TeamChatPermissionError as exc:
         raise PermissionDenied(str(exc)) from exc
 
@@ -1143,11 +1150,11 @@ def team_chat_share_to_discussion(request):
         else request.GET.get('items')
     )
     if not token:
-        return HttpResponseBadRequest('Липсва списък със записи за споделяне.')
+        return _refuse(request, 'Първо изберете какво да споделите.')
     try:
         objects = _objects_from_share_token(request, token)
     except TeamChatValidationError as exc:
-        return HttpResponseBadRequest(str(exc))
+        return _refuse(request, str(exc))
     except TeamChatPermissionError as exc:
         raise PermissionDenied(str(exc)) from exc
 

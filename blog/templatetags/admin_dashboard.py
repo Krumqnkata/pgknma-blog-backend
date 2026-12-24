@@ -6,6 +6,7 @@ from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from blog import system_status
 from blog.models import (
     PageView,
     PointTransaction,
@@ -231,8 +232,15 @@ def admin_attention_dashboard(context):
         'upcoming_events': upcoming_events,
         'can_change_events': user.has_perm('blog.change_event'),
         'my_drafts': _my_drafts(user),
-        'system_rows': _system_status() if user.has_perm('blog.change_sitesettings') else [],
+        **_system_status(user),
     }
+
+
+def _system_status(user):
+    if not user.has_perm('blog.change_sitesettings'):
+        return {}
+    groups = system_status.collect()
+    return {'system_groups': groups, 'system_headline': system_status.headline(groups)}
 
 
 def _my_drafts(user):
@@ -255,55 +263,6 @@ def _my_drafts(user):
         }
         for post in posts
     ]
-
-
-def _ago(moment, now):
-    minutes = int((now - moment).total_seconds() // 60)
-    if minutes < 1:
-        return 'току-що'
-    if minutes < 60:
-        return f'преди {minutes} мин.'
-    if minutes < 48 * 60:
-        return f'преди {minutes // 60} ч.'
-    return timezone.localtime(moment).strftime('%d.%m.%Y %H:%M')
-
-
-def _timer_row(label, last_run, now):
-    if last_run is None:
-        return {'label': label, 'text': 'Още не е пускан (или е от преди обновлението).', 'tone': 'warn'}
-    late = now - last_run > timedelta(minutes=30)
-    text = f'Последно пускане: {_ago(last_run, now)}'
-    if late:
-        text += ' Таймерът на сървъра може да е спрял.'
-    return {'label': label, 'text': text, 'tone': 'warn' if late else 'ok'}
-
-
-def _system_status():
-    """Short health card for people who manage the site settings."""
-    from blog.ai.client import credentials_configured
-    from blog.models import SiteSettings
-
-    site_settings, _ = SiteSettings.objects.get_or_create(pk=1)
-    now = timezone.now()
-    rows = []
-    if site_settings.maintenance_mode:
-        rows.append({'label': 'Сайт', 'text': 'Режим на поддръжка: посетителите не виждат сайта.', 'tone': 'warn'})
-    else:
-        rows.append({'label': 'Сайт', 'text': 'Работи нормално.', 'tone': 'ok'})
-
-    if not site_settings.enable_ai:
-        rows.append({'label': 'ИИ', 'text': 'Изключен от общото копче в настройките.', 'tone': 'info'})
-    elif not credentials_configured():
-        rows.append({'label': 'ИИ', 'text': 'Включен, но липсват ключовете за Cloudflare на сървъра.', 'tone': 'warn'})
-    else:
-        rows.append({'label': 'ИИ', 'text': 'Включен, ключовете за Cloudflare са настроени.', 'tone': 'ok'})
-
-    rows.append(_timer_row('Таймер за ИИ задачи', site_settings.ai_tasks_last_run_at, now))
-    rows.append(_timer_row('Таймер за известия', site_settings.notifications_last_run_at, now))
-
-    if not site_settings.enable_user_registration:
-        rows.append({'label': 'Регистрации', 'text': 'Спрени: нови потребители не могат да се регистрират.', 'tone': 'info'})
-    return rows
 
 
 @register.simple_tag(takes_context=True)

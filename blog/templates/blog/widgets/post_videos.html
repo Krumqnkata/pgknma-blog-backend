@@ -1,0 +1,10 @@
+<div class="ux-videos" data-ux-videos>
+    <input type="hidden" name="{{ widget.name }}" value="{{ widget.value|default:'' }}"{% include "django/forms/widgets/attrs.html" %}>
+    <ul class="ux-videos-list"></ul>
+    <div class="ux-videos-add" hidden>
+        <button type="button" class="ux-file-button">Изберете видео</button>
+        <span>или го пуснете тук</span>
+    </div>
+    <p class="ux-videos-message" role="alert" hidden></p>
+    <noscript>За качване на видео е нужен включен JavaScript.</noscript>
+</div>

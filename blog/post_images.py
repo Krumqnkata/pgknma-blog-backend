@@ -19,7 +19,7 @@ def make_post_image_variants(source, file_hash):
         with Image.open(source) as opened:
             if opened.width * opened.height > MAX_SOURCE_PIXELS:
                 raise ValidationError({
-                    'image': 'Изображението е с прекалено големи размери.'
+                    'image': 'Снимката е твърде голяма. Намалете я и опитайте пак.'
                 })
             # An animated original must not silently turn into a still image.
             if getattr(opened, 'is_animated', False):
@@ -54,7 +54,7 @@ def make_post_image_variants(source, file_hash):
         raise
     except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError) as exc:
         raise ValidationError({
-            'image': 'Файлът не е валидно или поддържано изображение.'
+            'image': 'Файлът не е снимка или е повреден. Изберете друг.'
         }) from exc
     finally:
         try:

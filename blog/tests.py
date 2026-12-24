@@ -797,7 +797,7 @@ class AuthenticationHardeningTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
             response.data['error'],
-            'Google акаунтът не съвпада с профила.',
+            'Имейлът на този Google акаунт е различен от имейла в профила ви. Изберете акаунта със същия имейл.',
         )
         check_password.assert_not_called()
         self.assertFalse(GoogleIdentity.objects.exists())

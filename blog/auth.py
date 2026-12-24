@@ -84,7 +84,7 @@ def verify_google_credential(credential):
     subject = id_info.get('sub')
     email = _verified_email(id_info)
     if issuer not in VALID_GOOGLE_ISSUERS or not subject or not email:
-        raise ValueError('Невалиден Google token.')
+        raise ValueError('Google не потвърди профила ви. Опитайте пак.')
 
     try:
         with transaction.atomic():
@@ -102,7 +102,7 @@ def verify_google_credential(credential):
             if identity:
                 user = identity.user
                 if not user.is_active:
-                    raise ValueError('Акаунтът не е достъпен.')
+                    raise ValueError('Този профил е деактивиран.')
                 if identity.email_at_link_time != email:
                     identity.email_at_link_time = email
                     identity.save(update_fields=['email_at_link_time', 'updated_at'])
@@ -130,8 +130,8 @@ def verify_google_credential(credential):
                     )
                 elif email_matches:
                     raise GoogleAuthError(
-                        'Вече съществува акаунт с този имейл. '
-                        'Влезте по обичайния начин, за да го свържете.',
+                        'Вече има профил с този имейл. '
+                        'Влезте с потребителско име и парола и го свържете с Google от настройките на профила.',
                         status.HTTP_409_CONFLICT,
                     )
                 else:
@@ -173,7 +173,7 @@ def verify_google_credential(credential):
             .first()
         )
         if not identity or not identity.user.is_active:
-            raise ValueError('Неуспешно създаване на акаунт.')
+            raise ValueError('Профилът не можа да се създаде. Опитайте пак.')
         user = identity.user
 
     mark_google_email_verified(user)
@@ -188,7 +188,7 @@ class GoogleAuthView(APIView):
         token = request.data.get('credential')
         if not token:
             return Response(
-                {'error': 'Липсва Google credential token.'},
+                {'error': 'Входът с Google прекъсна. Опитайте пак.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -245,7 +245,7 @@ class GoogleLinkView(APIView):
         token = request.data.get('credential')
         if not token:
             return Response(
-                {'error': 'Липсва Google credential token.'},
+                {'error': 'Входът с Google прекъсна. Опитайте пак.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if not getattr(settings, 'GOOGLE_CLIENT_ID', '').strip():
@@ -262,7 +262,7 @@ class GoogleLinkView(APIView):
             )
         except ValueError:
             return Response(
-                {'error': 'Невалиден Google token.'},
+                {'error': 'Google не потвърди профила ви. Опитайте пак.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         except Exception:
@@ -281,7 +281,7 @@ class GoogleLinkView(APIView):
             or not email
         ):
             return Response(
-                {'error': 'Google акаунтът не съвпада с профила.'},
+                {'error': 'Имейлът на този Google акаунт е различен от имейла в профила ви. Изберете акаунта със същия имейл.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -293,14 +293,14 @@ class GoogleLinkView(APIView):
                 ).strip().lower()
                 if email != local_email:
                     return Response(
-                        {'error': 'Google акаунтът не съвпада с профила.'},
+                        {'error': 'Имейлът на този Google акаунт е различен от имейла в профила ви. Изберете акаунта със същия имейл.'},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
                 if user.has_usable_password() and not user.check_password(
                     request.data.get('current_password', '')
                 ):
                     return Response(
-                        {'error': 'Невалидни данни за потвърждение.'},
+                        {'error': 'Паролата е грешна. Въведете паролата на профила си.'},
                         status=status.HTTP_400_BAD_REQUEST,
                     )
                 subject_identity = (
@@ -310,7 +310,7 @@ class GoogleLinkView(APIView):
                 )
                 if subject_identity and subject_identity.user_id != user.pk:
                     return Response(
-                        {'error': 'Google акаунтът вече е свързан.'},
+                        {'error': 'Този Google акаунт вече е свързан с друг профил.'},
                         status=status.HTTP_409_CONFLICT,
                     )
 
@@ -324,7 +324,7 @@ class GoogleLinkView(APIView):
                     or user_identity.subject != subject
                 ):
                     return Response(
-                        {'error': 'Профилът вече има друг Google акаунт.'},
+                        {'error': 'Профилът ви вече е свързан с друг Google акаунт.'},
                         status=status.HTTP_409_CONFLICT,
                     )
 
@@ -344,7 +344,7 @@ class GoogleLinkView(APIView):
                     )
         except IntegrityError:
             return Response(
-                {'error': 'Google акаунтът не може да бъде свързан.'},
+                {'error': 'Този Google акаунт не може да се свърже с профила ви.'},
                 status=status.HTTP_409_CONFLICT,
             )
         except Exception:

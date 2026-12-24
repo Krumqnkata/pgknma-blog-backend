@@ -23,7 +23,7 @@ from blog import team_chat_bot
 from blog.models import AssistantRule, AssistantUnansweredQuestion
 
 from . import config, prompts
-from .client import AIQuotaExceeded, AIUnavailable, credentials_configured, run_chat, run_embeddings
+from .client import AIQuotaExceeded, AIUnavailable, run_chat, run_embeddings
 from .intents import AskContext, match_builtin
 from .retrieval import build_context, search
 from .rules import best_phrase_match, match_admin_rule
@@ -51,13 +51,13 @@ def _json_object(text):
     text = re.sub(r'^```(?:json)?\s*|\s*```$', '', (text or '').strip(), flags=re.IGNORECASE)
     start, end = text.find('{'), text.rfind('}')
     if start == -1 or end <= start:
-        raise RuleDraftParseError('Няма JSON в отговора.')
+        raise RuleDraftParseError('ИИ върна отговор, който не може да се прочете.')
     try:
         data = json.loads(text[start:end + 1])
     except ValueError as exc:
-        raise RuleDraftParseError('Невалиден JSON.') from exc
+        raise RuleDraftParseError('ИИ върна отговор, който не може да се прочете.') from exc
     if not isinstance(data, dict):
-        raise RuleDraftParseError('Отговорът не е JSON обект.')
+        raise RuleDraftParseError('ИИ върна отговор, който не може да се прочете.')
     return data
 
 
@@ -76,7 +76,7 @@ def parse_rule_draft(text):
     answer = str(data.get('answer') or '').strip()[:MAX_ANSWER_CHARS]
     phrases = data.get('phrases') if isinstance(data.get('phrases'), list) else []
     if not title or not answer:
-        raise RuleDraftParseError('Липсва заглавие или отговор.')
+        raise RuleDraftParseError('ИИ не даде заглавие или отговор.')
     return {
         'answerable': True,
         'title': title,
@@ -97,7 +97,7 @@ def rule_drafts_enabled(site_settings):
     return bool(
         config.assistant_visible(site_settings)
         and site_settings.enable_ai_rule_drafts
-        and credentials_configured()
+        and config.rule_drafts_ready(site_settings)
     )
 
 

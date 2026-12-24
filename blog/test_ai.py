@@ -10,11 +10,18 @@ from django.urls import reverse
 
 from .ai import config
 from .ai.client import AIQuotaExceeded, AIUnavailable, extract_text, run_chat
-from .ai.models_catalog import GEMMA_4, MISTRAL_SMALL
+from .ai.models_catalog import (
+    DEFAULT_ASSISTANT_MODEL,
+    DEFAULT_PUBLIC_MODEL,
+    DEFAULT_STUDENT_TEXT_MODEL,
+    GEMMA_4,
+    MISTRAL_SMALL,
+)
 from .ai.moderation import ModerationParseError, check_pending_content, parse_moderation_answer
 from .ai.summaries import summarize_pending_posts
 from .models import (
     AIContentCheck,
+    AIModel,
     BellSongSuggestion,
     Comments,
     Posts,
@@ -36,6 +43,10 @@ def cf_response(text='Готово.', *, status_code=200, success=True, errors=N
     response.status_code = status_code
     response.json.return_value = {'success': success, 'errors': errors or [], 'result': result}
     return response
+
+
+def model(model_id):
+    return AIModel.objects.get(model_id=model_id, provider__kind='cloudflare')
 
 
 def enable_ai(**overrides):
@@ -78,9 +89,15 @@ class AIConfigTests(TestCase):
         self.assertFalse(config.ai_feature_enabled(config.MODERATION))
 
     def test_models_come_from_admin_settings(self):
-        site_settings = enable_ai(ai_model_public=MISTRAL_SMALL, ai_model_student_text=GEMMA_4)
-        self.assertEqual(config.public_model(site_settings), MISTRAL_SMALL)
-        self.assertEqual(config.student_text_model(site_settings), GEMMA_4)
+        site_settings = enable_ai(ai_public_model=model(MISTRAL_SMALL), ai_student_model=model(GEMMA_4))
+        self.assertEqual(config.public_model(site_settings).model_id, MISTRAL_SMALL)
+        self.assertEqual(config.student_text_model(site_settings).model_id, GEMMA_4)
+
+    def test_empty_choice_means_the_recommended_model(self):
+        site_settings = enable_ai()
+        self.assertEqual(config.public_model(site_settings).model_id, DEFAULT_PUBLIC_MODEL)
+        self.assertEqual(config.student_text_model(site_settings).model_id, DEFAULT_STUDENT_TEXT_MODEL)
+        self.assertEqual(config.assistant_model(site_settings).model_id, DEFAULT_ASSISTANT_MODEL)
 
     @override_settings(**AI_KEYS)
     def test_site_status_exposes_effective_switches(self):
@@ -88,7 +105,7 @@ class AIConfigTests(TestCase):
         data = self.client.get('/api/site-status/').json()
         self.assertTrue(data['ai_summaries_enabled'])
         self.assertFalse(data['ai_assistant_enabled'])
-        self.assertNotIn('ai_model_public', data)
+        self.assertNotIn('ai_public_model', data)
 
 
 @override_settings(**AI_KEYS)
@@ -101,7 +118,7 @@ class AIClientTests(TestCase):
     @patch('blog.ai.client.requests.post')
     def test_gemma_gets_thinking_disabled(self, post):
         post.return_value = cf_response(openai_format=True)
-        run_chat(model=GEMMA_4, messages=[], max_tokens=50)
+        run_chat(model=model(GEMMA_4), messages=[], max_tokens=50)
         body = post.call_args.kwargs['json']
         self.assertEqual(body['max_completion_tokens'], 50)
         self.assertEqual(body['chat_template_kwargs'], {'enable_thinking': False})
@@ -111,7 +128,7 @@ class AIClientTests(TestCase):
     @patch('blog.ai.client.requests.post')
     def test_other_models_use_max_tokens(self, post):
         post.return_value = cf_response()
-        run_chat(model=MISTRAL_SMALL, messages=[], max_tokens=50)
+        run_chat(model=model(MISTRAL_SMALL), messages=[], max_tokens=50)
         body = post.call_args.kwargs['json']
         self.assertEqual(body['max_tokens'], 50)
         self.assertNotIn('chat_template_kwargs', body)
@@ -120,25 +137,25 @@ class AIClientTests(TestCase):
     def test_quota_and_errors_are_typed(self, post):
         post.return_value = cf_response(status_code=429, success=False)
         with self.assertRaises(AIQuotaExceeded):
-            run_chat(model=MISTRAL_SMALL, messages=[])
+            run_chat(model=model(MISTRAL_SMALL), messages=[])
         post.return_value = cf_response(status_code=400, success=False, errors=[{'code': 4006, 'message': 'limit'}])
         with self.assertRaises(AIQuotaExceeded):
-            run_chat(model=MISTRAL_SMALL, messages=[])
+            run_chat(model=model(MISTRAL_SMALL), messages=[])
         post.return_value = cf_response(status_code=500, success=False)
         with self.assertRaises(AIUnavailable):
-            run_chat(model=MISTRAL_SMALL, messages=[])
+            run_chat(model=model(MISTRAL_SMALL), messages=[])
         post.return_value = cf_response('')
         with self.assertRaises(AIUnavailable):
-            run_chat(model=MISTRAL_SMALL, messages=[])
+            run_chat(model=model(MISTRAL_SMALL), messages=[])
         post.side_effect = requests.ConnectionError()
         with self.assertRaises(AIUnavailable):
-            run_chat(model=MISTRAL_SMALL, messages=[])
+            run_chat(model=model(MISTRAL_SMALL), messages=[])
 
     @override_settings(CF_API_TOKEN='')
     @patch('blog.ai.client.requests.post')
     def test_no_request_without_credentials(self, post):
         with self.assertRaises(AIUnavailable):
-            run_chat(model=MISTRAL_SMALL, messages=[])
+            run_chat(model=model(MISTRAL_SMALL), messages=[])
         post.assert_not_called()
 
 

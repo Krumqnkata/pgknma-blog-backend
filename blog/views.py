@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 import json
 import secrets
@@ -28,7 +29,7 @@ from rest_framework.exceptions import (
     PermissionDenied,
     ValidationError as RestValidationError,
 )
-from django.shortcuts import get_object_or_404
+from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.utils.html import escape, strip_tags
 from django.utils.text import Truncator
@@ -45,7 +46,7 @@ from .permissions import IsOwner, SiteIsAvailable
 from .network import get_client_ip
 from .network_operator import lookup_network_operator
 from .serializer import (
-    PostSerializer, RegisterSerializer, CommentSerializer,
+    PostCardSerializer, PostSerializer, RegisterSerializer, CommentSerializer,
     PollQuestionSerializer, UserPollStatusSerializer, PollAnswerSerializer,
     PollStatisticsSerializer, ContactSubmissionSerializer, NotificationSerializer,
     NotificationPreferenceSerializer, PushSubscriptionSerializer, PageViewCreateSerializer,
@@ -169,6 +170,8 @@ def _post_social_head(post):
   <meta name="twitter:image:alt" content="{escape(post.title)}">'''
 
 
+logger = logging.getLogger(__name__)
+
 _SOCIAL_HEAD_PATTERNS = (
     re.compile(r'<title\b[^>]*>.*?</title>\s*', re.IGNORECASE | re.DOTALL),
     re.compile(r'<meta\s+name=["\']description["\'][^>]*>\s*', re.IGNORECASE),
@@ -176,6 +179,14 @@ _SOCIAL_HEAD_PATTERNS = (
     re.compile(r'<meta\s+property=["\'](?:og:|article:)[^"\']+["\'][^>]*>\s*', re.IGNORECASE),
     re.compile(r'<meta\s+name=["\']twitter:[^"\']+["\'][^>]*>\s*', re.IGNORECASE),
 )
+
+
+def _site_unavailable(request):
+    logger.error('The frontend build is missing or broken: %s', settings.FRONTEND_INDEX_PATH)
+    return render(request, 'error_page.html', {
+        'heading': 'Сайтът се обновява',
+        'message': 'Опитайте пак след минута-две.',
+    }, status=503)
 
 
 def post_page(request, pk):
@@ -189,11 +200,7 @@ def post_page(request, pk):
     try:
         html = settings.FRONTEND_INDEX_PATH.read_text(encoding='utf-8')
     except (OSError, UnicodeError):
-        return HttpResponse(
-            'Frontend build is not available.',
-            status=503,
-            content_type='text/plain; charset=utf-8',
-        )
+        return _site_unavailable(request)
 
     for pattern in _SOCIAL_HEAD_PATTERNS:
         html = pattern.sub('', html)
@@ -206,11 +213,7 @@ def post_page(request, pk):
         flags=re.IGNORECASE,
     )
     if replacements != 1:
-        return HttpResponse(
-            'Frontend build is invalid.',
-            status=503,
-            content_type='text/plain; charset=utf-8',
-        )
+        return _site_unavailable(request)
 
     response = HttpResponse(html, content_type='text/html; charset=utf-8')
     response['Cache-Control'] = 'public, max-age=60, stale-while-revalidate=300'
@@ -248,16 +251,39 @@ class PostViewSet(viewsets.ModelViewSet):
     permission_classes = [SiteIsAvailable, AllowAny]
     http_method_names = ['get', 'head', 'options']
 
+    def _wants_cards(self):
+        """GET /api/posts/?view=cards — the light list used by the site."""
+        return self.action == 'list' and self.request.query_params.get('view') == 'cards'
+
+    def get_serializer_class(self):
+        return PostCardSerializer if self._wants_cards() else PostSerializer
+
+    def _searched(self, queryset):
+        term = self.request.query_params.get('search', '').strip()[:100]
+        if self.action != 'list' or not term:
+            return queryset
+        # A subquery instead of a join, so a post in several categories comes once.
+        return queryset.filter(
+            pk__in=Posts.objects.filter(post_search_q(term) | Q(author__username__icontains=term)).values('pk')
+        )
+
     def get_queryset(self):
+        if self._wants_cards():
+            return with_current_month_views(
+                self._searched(_public_posts_queryset())
+                .select_related('author', 'author__userprofile')
+                .prefetch_related('images', 'categories')
+            )
         equipped_rewards = UserDigitalReward.objects.filter(
             selected=True,
             reward__active=True,
         ).select_related('reward')
         return with_current_month_views(
-            _public_posts_queryset()
+            self._searched(_public_posts_queryset())
             .select_related('author', 'author__userprofile')
             .prefetch_related(
                 'images',
+                'videos',
                 'documents',
                 'categories',
                 Prefetch(
@@ -475,7 +501,7 @@ class MemeOfWeekViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         site_settings, created = SiteSettings.objects.get_or_create(pk=1)
         if not site_settings.enable_meme_of_the_week:
-            raise PermissionDenied("Функцията 'Меме на седмицата' в момента е деактивирана.")
+            raise PermissionDenied("„Меме на седмицата“ в момента е изключено.")
         serializer.save(user=self.request.user)
 class RegisterView(generics.CreateAPIView):
     permission_classes = [SiteIsAvailable, AllowAny]
@@ -487,7 +513,7 @@ class RegisterView(generics.CreateAPIView):
         site_settings, created = SiteSettings.objects.get_or_create(pk=1)
         if not site_settings.enable_user_registration:
             return Response(
-                {"detail": "Регистрацията на потребители е временно деактивирана."},
+                {"detail": "Регистрацията временно е спряна."},
                 status=status.HTTP_403_FORBIDDEN
             )
         return super().post(request, *args, **kwargs)
@@ -1278,7 +1304,7 @@ class LogoutView(APIView):
         refresh_token = request.data.get('refresh')
         if not refresh_token:
             return Response(
-                {"detail": "Липсва refresh token."},
+                {"detail": "Вече сте излезли от профила."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
@@ -1310,7 +1336,7 @@ class LogoutView(APIView):
                 token.blacklist()
         except (TokenError, BlogLoginSession.DoesNotExist, ValueError, TypeError):
             return Response(
-                {"detail": "Невалиден refresh token."},
+                {"detail": "Вече сте излезли от профила."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return Response(status=status.HTTP_205_RESET_CONTENT)
@@ -1527,7 +1553,7 @@ class BlogSessionRevokeOthersView(APIView):
         current_session_id = get_current_session_id(request)
         if not current_session_id:
             return Response(
-                {"detail": "Текущата сесия не може да бъде разпозната."},
+                {"detail": "Не се разбра от кое устройство сте влезли. Излезте и влезте отново."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1717,7 +1743,7 @@ class BellSongSuggestionCreateAPIView(generics.CreateAPIView):
     def perform_create(self, serializer):
         site_settings, created = SiteSettings.objects.get_or_create(pk=1)
         if not site_settings.enable_bell_suggestions:
-            raise PermissionDenied("Функцията 'Предложения за звънец' в момента е деактивирана.")
+            raise PermissionDenied("Предложенията за звънеца в момента са изключени.")
         serializer.save(user=self.request.user, status='pending')
 class ApprovedBellSongListView(generics.ListAPIView):
     serializer_class = BellSongSuggestionSerializer
@@ -1746,7 +1772,7 @@ class BellSongVoteView(APIView):
         site_settings = SiteSettings.objects.filter(pk=1).first()
         if site_settings and not site_settings.enable_bell_suggestions:
             return Response(
-                {'detail': "Функцията 'Предложения за звънец' е деактивирана."},
+                {'detail': "Предложенията за звънеца в момента са изключени."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         with transaction.atomic():
@@ -1774,7 +1800,7 @@ class MemeVoteView(APIView):
         site_settings = SiteSettings.objects.filter(pk=1).first()
         if site_settings and not site_settings.enable_meme_of_the_week:
             return Response(
-                {'detail': "Функцията 'Меме на седмицата' е деактивирана."},
+                {'detail': "„Меме на седмицата“ в момента е изключено."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         with transaction.atomic():
@@ -1871,7 +1897,7 @@ class AddCommentAPIView(APIView):
             ).count()
             if comment_count >= 5:
                 return Response(
-                    {"detail": "Надвишихте лимита от 5 коментара за 30 минути."},
+                    {"detail": "Може да пишете най-много 5 коментара за 30 минути. Опитайте пак по-късно."},
                     status=status.HTTP_429_TOO_MANY_REQUESTS
                 )
 
@@ -1907,7 +1933,7 @@ class WeeklyPollViewSet(viewsets.ViewSet):
     def status(self, request):
         site_settings, created = SiteSettings.objects.get_or_create(pk=1)
         if not site_settings.enable_weekly_poll:
-            return Response({"detail": "Функцията 'Анкети' в момента е деактивирана."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "Анкетите в момента са изключени."}, status=status.HTTP_404_NOT_FOUND)
 
         user = request.user
         now = timezone.now()
@@ -1919,7 +1945,7 @@ class WeeklyPollViewSet(viewsets.ViewSet):
         )
 
         if not active_question:
-            return Response({"detail": "В момента няма активни въпроси за анкети."}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"detail": "В момента няма активна анкета."}, status=status.HTTP_404_NOT_FOUND)
 
         latest_answer = (
             PollAnswer.objects.filter(user=user, question=active_question)
@@ -1953,7 +1979,7 @@ class WeeklyPollViewSet(viewsets.ViewSet):
     def submit(self, request):
         site_settings, created = SiteSettings.objects.get_or_create(pk=1)
         if not site_settings.enable_weekly_poll:
-            return Response({"detail": "Функцията 'Анкети' в момента е деактивирана."}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"detail": "Анкетите в момента са изключени."}, status=status.HTTP_403_FORBIDDEN)
 
         user = request.user
 
@@ -1989,7 +2015,7 @@ class WeeklyPollViewSet(viewsets.ViewSet):
                     .first()
                 )
                 if not selected_option:
-                    return Response({"detail": "Избраната опция не принадлежи към този въпрос."}, status=status.HTTP_400_BAD_REQUEST)
+                    return Response({"detail": "Този отговор вече не е в анкетата. Презаредете страницата и опитайте пак."}, status=status.HTTP_400_BAD_REQUEST)
 
                 PollAnswer.objects.create(
                     user=user,
@@ -2024,7 +2050,7 @@ class WeeklyPollViewSet(viewsets.ViewSet):
         site_settings = SiteSettings.objects.filter(pk=1).first()
         if site_settings and not site_settings.enable_weekly_poll:
             return Response(
-                {"detail": "Функцията 'Анкети' в момента е деактивирана."},
+                {"detail": "Анкетите в момента са изключени."},
                 status=status.HTTP_404_NOT_FOUND,
             )
         aggregates = PollAnswer.objects.aggregate(
@@ -2267,7 +2293,7 @@ class NotificationReadAllView(APIView):
     def post(self, request):
         channel = request.data.get('channel')
         if channel not in (None, '', 'official', 'updates', 'general', 'gamification'):
-            raise RestValidationError({'channel': 'Невалиден канал за известия.'})
+            raise RestValidationError({'channel': 'Няма такъв вид известия. Презаредете страницата и опитайте пак.'})
 
         queryset = _filter_notification_channel(
             _visible_notification_queryset(request.user),
@@ -2360,7 +2386,7 @@ class NotificationArchiveReadView(APIView):
     def post(self, request):
         channel = request.data.get('channel')
         if channel not in (None, '', 'official', 'updates', 'general', 'gamification'):
-            raise RestValidationError({'channel': 'Невалиден канал за известия.'})
+            raise RestValidationError({'channel': 'Няма такъв вид известия. Презаредете страницата и опитайте пак.'})
 
         queryset = _filter_notification_channel(
             _visible_notification_queryset(request.user),
@@ -2460,7 +2486,7 @@ class PushSubscriptionView(APIView):
         if not endpoint:
             return Response({'subscribed': False})
         if len(endpoint) > 2048:
-            raise RestValidationError({'endpoint': 'Push endpoint-ът е прекалено дълъг.'})
+            raise RestValidationError({'endpoint': 'Браузърът изпрати неправилен адрес за известия. Изключете ги и ги включете пак.'})
         subscription = PushSubscription.objects.filter(
             endpoint_hash=PushSubscription.digest_endpoint(endpoint),
             active=True,
@@ -2497,7 +2523,7 @@ class PushSubscriptionView(APIView):
                 and subscription.auth == values['auth']
             )
             if not owns_local_subscription:
-                raise PermissionDenied('Този push абонамент не може да бъде управляван без валиден токен.')
+                raise PermissionDenied('Известията на това устройство са включени от друг профил. Изключете ги оттам или от настройките на браузъра.')
             subscription.management_token_hash = ''
 
         management_token = supplied_token
@@ -2529,7 +2555,7 @@ class PushSubscriptionView(APIView):
     def _detach(self, request):
         endpoint = str(request.data.get('endpoint', '')).strip()
         if not endpoint:
-            raise RestValidationError({'endpoint': 'Полето endpoint е задължително.'})
+            raise RestValidationError({'endpoint': 'Браузърът не изпрати адрес за известия. Изключете ги и ги включете пак.'})
         subscription = PushSubscription.objects.filter(
             endpoint_hash=PushSubscription.digest_endpoint(endpoint),
         ).first()
@@ -2537,7 +2563,7 @@ class PushSubscriptionView(APIView):
             return Response({'subscribed': False, 'detached': False})
         supplied_token = self._management_token(request)
         if not self._can_manage(request, subscription, supplied_token):
-            raise PermissionDenied('Този push абонамент не може да бъде откачен без валиден токен.')
+            raise PermissionDenied('Известията на това устройство са включени от друг профил. Изключете ги оттам или от настройките на браузъра.')
         management_token = supplied_token or secrets.token_urlsafe(32)
         subscription.management_token_hash = PushSubscription.digest_management_token(
             management_token
@@ -2551,14 +2577,14 @@ class PushSubscriptionView(APIView):
     def delete(self, request):
         endpoint = str(request.data.get('endpoint', '')).strip()
         if not endpoint:
-            raise RestValidationError({'endpoint': 'Полето endpoint е задължително.'})
+            raise RestValidationError({'endpoint': 'Браузърът не изпрати адрес за известия. Изключете ги и ги включете пак.'})
         subscription = PushSubscription.objects.filter(
             endpoint_hash=PushSubscription.digest_endpoint(endpoint),
         ).first()
         if subscription is None:
             return Response({'subscribed': False, 'removed': False})
         if not self._can_manage(request, subscription, self._management_token(request)):
-            raise PermissionDenied('Този push абонамент не може да бъде премахнат без валиден токен.')
+            raise PermissionDenied('Известията на това устройство са включени от друг профил. Изключете ги оттам или от настройките на браузъра.')
         subscription.delete()
         return Response({'subscribed': False, 'removed': True})
 
@@ -2663,7 +2689,7 @@ class ProgramScheduleView(APIView):
         site_settings, _ = SiteSettings.objects.get_or_create(pk=1)
         if not site_settings.enable_program_page:
             return Response(
-                {"detail": "Страницата с учебната програма в момента е деактивирана."},
+                {"detail": "Страницата с учебната програма в момента е изключена."},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
@@ -2709,7 +2735,7 @@ class TermsOfServiceView(generics.GenericAPIView):
         tos = TermsOfService.objects.order_by('-date').first()
         if tos:
             return Response(self.get_serializer(tos).data)
-        return Response({"detail": "Няма намерени Условия за ползване."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"detail": "Условията за ползване още не са публикувани."}, status=status.HTTP_404_NOT_FOUND)
 class PrivacyPolicyView(generics.GenericAPIView):
     serializer_class = PrivacyPolicySerializer
     permission_classes = [SiteIsAvailable, AllowAny]
@@ -2717,7 +2743,7 @@ class PrivacyPolicyView(generics.GenericAPIView):
         pp = PrivacyPolicy.objects.order_by('-date').first()
         if pp:
             return Response(self.get_serializer(pp).data)
-        return Response({"detail": "Няма намерена Политика за поверителност."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"detail": "Политиката за поверителност още не е публикувана."}, status=status.HTTP_404_NOT_FOUND)
 class ConsentRecordCreateView(generics.CreateAPIView):
     queryset = ConsentRecord.objects.all()
     serializer_class = ConsentRecordSerializer
@@ -2748,7 +2774,7 @@ class CheckUsernameView(APIView):
     def get(self, request, *args, **kwargs):
         username = request.query_params.get('username', None)
         if not username:
-            return Response({'error': 'Username parameter is required.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': 'Въведете потребителско име.'}, status=status.HTTP_400_BAD_REQUEST)
 
         username = username.strip()
         try:
@@ -2779,6 +2805,9 @@ def hqs(request, video_name):
         return render(request, 'hqs.html', {
             'video_url': f'/files/films/{video_name}/index.m3u8'
         })
-    except Exception as e:
-        # Ако има грешка, ще я видиш в браузъра вместо 500
-        return HttpResponse(f"Грешка в Django: {str(e)}")
+    except Exception:
+        logger.exception('The video page could not be shown')
+        return render(request, 'error_page.html', {
+            'heading': 'Видеото не може да се покаже',
+            'message': 'Опитайте пак след малко.',
+        }, status=500)
