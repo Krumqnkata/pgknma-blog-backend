@@ -20,7 +20,8 @@
     /** The length of a video in seconds, or null when the browser cannot read it. */
     const readDuration = (file) => new Promise((resolve) => {
         const video = document.createElement("video");
-        const url = URL.createObjectURL(file);
+        // Always as a video, whatever type the browser guessed from the file name.
+        const url = URL.createObjectURL(new Blob([file], { type: "video/mp4" }));
         const finish = (value) => {
             window.clearTimeout(timer);
             URL.revokeObjectURL(url);

@@ -47,7 +47,11 @@ _VIDEO_STREAM = re.compile(r'Stream #\S+.*?: Video: .*?\b(\d{2,5})x(\d{2,5})\b')
 
 
 class VideoError(Exception):
-    """A problem with the file itself, explained for the person who uploaded it."""
+    """A reason the author can act on. `reason` is our own text, never one of a library."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
 
 
 @dataclass
@@ -248,7 +252,7 @@ def process(video, site_settings=None):
                     video.poster.save('poster.jpg', File(handle), save=False)
             video.size = target.stat().st_size
     except VideoError as exc:
-        PostVideo.objects.filter(pk=video.pk).update(status=PostVideo.Status.FAILED, error=str(exc)[:300])
+        PostVideo.objects.filter(pk=video.pk).update(status=PostVideo.Status.FAILED, error=exc.reason[:300])
         return
     except Exception:
         logger.exception('Video %s failed', video.pk)

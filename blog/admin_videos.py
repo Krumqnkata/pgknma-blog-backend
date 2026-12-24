@@ -237,7 +237,7 @@ class PostVideoUploadMixin:
             videos.check_length(videos.probe(video.source.path).duration, site_settings().video_max_minutes)
         except videos.VideoError as exc:
             video.delete()
-            return _refuse(str(exc))
+            return _refuse(exc.reason)
         video.status = PostVideo.Status.QUEUED
         video.save(update_fields=('status',))
         transaction.on_commit(videos.start_worker)
